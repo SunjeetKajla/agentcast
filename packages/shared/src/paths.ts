@@ -21,10 +21,14 @@ import { RecordingDiagnostics } from "./recording-diagnostics.ts";
 import { Script, Storyboard } from "./story.ts";
 import { Timeline } from "./timeline.ts";
 import { Voiceover } from "./voice.ts";
+import { LlmUsage, ProductionReview, PreviewQuality } from "./production.ts";
 
 // Where everything lives inside a job dir ($AGENTCAST_HOME/jobs/<id>/). Use these, don't hand-write paths.
 
 export const jobPaths = {
+  llmUsage: "llm/usage.json",
+  productionReview: "record/review.json",
+  previewQuality: "out/quality.json",
   state: "state.json",
   events: "events.ndjson",
   productBrief: "brief/product-brief.json",
@@ -58,6 +62,9 @@ export const jobPaths = {
 
 /** Every schema-validated artifact, by job-relative path. */
 export const ARTIFACTS: { pattern: RegExp; schema: z.ZodType }[] = [
+  { pattern: /^llm\/usage\.json$/, schema: LlmUsage },
+  { pattern: /^record\/review\.json$/, schema: ProductionReview },
+  { pattern: /^out\/quality\.json$/, schema: PreviewQuality },
   { pattern: /^state\.json$/, schema: Job },
   { pattern: /^brief\/product-brief\.json$/, schema: ProductBrief },
   { pattern: /^brief\/creative\.json$/, schema: CreativeBrief },

@@ -18,6 +18,7 @@ import type {
   JsonTask,
   LlmBackend,
   OnEvent,
+  TokenUsage,
 } from "../types.ts";
 import { renderSnapshot, snapshot } from "../workspace.ts";
 
@@ -82,7 +83,7 @@ const codexModel = (model: string | undefined) =>
 
 type Events = { sessionId?: string; lastMessage?: string; errors: string[] };
 
-function parseEvent(line: string, state: Events, onEvent?: OnEvent): void {
+function parseEvent(line: string, state: Events, onEvent?: OnEvent, onUsage?: (u: TokenUsage) => void): void {
   let e: any;
   try {
     e = JSON.parse(line);
@@ -90,6 +91,10 @@ function parseEvent(line: string, state: Events, onEvent?: OnEvent): void {
     return;
   }
   if (e.type === "thread.started" && e.thread_id) state.sessionId = e.thread_id;
+  if (e.type === "turn.completed" && e.usage) {
+    const u = e.usage;
+    onUsage?.({ input: u.input_tokens ?? 0, cached: u.cached_input_tokens ?? 0, output: u.output_tokens ?? 0, context: 0 });
+  }
   if (e.type === "item.completed" && e.item) {
     const item = e.item;
     if (item.type === "agent_message" && item.text) {
@@ -160,7 +165,7 @@ export const codex: LlmBackend = {
           timeoutMs: task.timeoutMs ?? DEFAULT_JSON_TIMEOUT,
           signal: task.signal,
           label: LABEL,
-          onLine: (line) => parseEvent(line, state),
+          onLine: (line) => parseEvent(line, state, undefined, task.onUsage),
         });
         const text = (await readFile(answerFile, "utf8")).trim();
         if (r.code !== 0 || state.errors.length || !text)
@@ -225,7 +230,7 @@ export const codex: LlmBackend = {
       timeoutMs: task.timeoutMs ?? DEFAULT_AGENT_TIMEOUT,
       signal: task.signal,
       label: LABEL,
-      onLine: (line) => parseEvent(line, state, onEvent),
+      onLine: (line) => parseEvent(line, state, onEvent, task.onUsage),
     });
     if (r.code !== 0 || state.errors.length || !state.sessionId) {
       const err = classify(LABEL, `${state.errors.join("\n")}\n${r.stderr}`);

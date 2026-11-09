@@ -99,6 +99,14 @@ describe("the workspace", () => {
 });
 
 describe("the check", () => {
+  it("rejects repeated or overlong product audio scenes", async () => {
+    await edit((edl)=>{
+      edl.segments.push(...["sample-one","sample-two"].map((id)=>({kind:"primitive" as const,id,seconds:4,transitionIn:"cut" as const,primitive:{type:"output" as const,file:"record/output/sample.wav",from:0,seconds:4,peaks:Array(16).fill(0.5)}})));
+    });
+    const result=await checkWorkspace(dir);
+    expect(errorsOf(result).map((i)=>i.message).join(" ")).toMatch(/at most one product audio sample/);
+    expect(errorsOf(result).map((i)=>i.message).join(" ")).toMatch(/at most 3 seconds/);
+  });
   it("catches what the director must not do", async () => {
     await edit((edl) => {
       const shot = firstShot(edl);

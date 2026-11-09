@@ -451,6 +451,11 @@ export async function verifyOutcome(
       learned.push({ type: "url", pattern });
   }
   for (const item of after.landmarks) {
+    // Consent UI can arrive asynchronously during an unrelated product action. Its
+    // presence varies across fresh visits and is not evidence that action succeeded.
+    // Existing explicit checks stay strict below; only automatic learning is filtered.
+    if (/\bcookies?\b|we value your privacy|privacy (?:preferences|choices)|consent preferences/i.test(item.name)
+      && !/cookie|privacy|consent/i.test([step.target?.text,step.target?.label,step.target?.near].join(" "))) continue;
     if (
       before.landmarks.some(
         (old) => old.role === item.role && old.name === item.name,

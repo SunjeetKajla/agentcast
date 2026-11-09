@@ -802,6 +802,31 @@ describe("the reference library", () => {
     expect(moves((await plan("modules", beats, t, { prefer: ["wall", "orbit"], assets: { captures: assets.captures.slice(0, 3), cloud: [] } })).edl)).not.toContain("wall");
   });
 
+  it("uses at most one audio output and never inserts a sample for an absent flow", async () => {
+    const t = timeline([{t:1,kind:"click",bbox:[100,100,200,50]}]);
+    const outputs = [1,2,3].map((n)=>({file:`record/output/f-${n}.wav`,flowId:"f",t:n,seconds:8,peaks:Array(16).fill(0.5)}));
+    const {edl} = await plan("modules",[beat("a",0,4,"Hear it"),beat("b",4,8,"Again")],t,{prefer:["output"],assets:{outputs}});
+    expect(moves(edl).filter((m)=>m==="output")).toHaveLength(1);
+    expect(edl.segments.find((s)=>s.kind==="primitive" && s.primitive.type==="output")).toMatchObject({primitive:{seconds:3}});
+    expect(moves((await plan("modules",[beat("a",0,4,"Hear it")],t,{prefer:["output"],assets:{outputs:outputs.map((o)=>({...o,flowId:"absent"}))}})).edl)).not.toContain("output");
+  });
+
+  it("reserves room for a second approved flow before an alternate shot of the first", async () => {
+    const t = timeline([{t:1,kind:"click",bbox:[100,100,200,50]},{t:5,kind:"click",bbox:[300,200,200,50]},{t:9,kind:"click",bbox:[100,300,200,50]}]);
+    const beats = [beat("a",0,4,"First"),beat("b",4,8,"Alternate"),{...beat("c",8,12,"Second"),flowId:"other"}];
+    const {edl} = await plan("modules",beats,t,{targetSeconds:16});
+    const shown=edl.segments.flatMap((s)=>s.kind==="primitive" && "flowId" in s.primitive ? [s.primitive.flowId] : []);
+    expect(new Set(shown)).toEqual(new Set(["f","other"]));
+  });
+  it("cuts the focused product result instead of an earlier cookie/setup layout", async () => {
+    const t=timeline([{t:1,kind:"click",stepId:"cookie",bbox:[100,100,100,40]},{t:2,kind:"settled",stepId:"cookie",layout:{groups:[{kind:"cards",box:[100,100,1000,600],items:[[100,100,450,500],[600,100,450,500]]}]}},{t:7,kind:"click",stepId:"result",bbox:[700,500,150,40]},{t:9,kind:"settled",stepId:"result"}]);
+    const shot={...beat("a",0,10,"Result"),motion:{kind:"emphasis" as const,emotion:"calm",focusStepId:"result"}};
+    const {edl}=await plan("modules",[shot],t,{prefer:["build"]});
+    const proof=edl.segments.find((s)=>s.kind==="primitive" && "flowId" in s.primitive) as PrimitiveSegment;
+    expect(proof.primitive.type).toBe("proof");
+    if(proof.primitive.type==="proof") {expect(proof.primitive.in).toBeGreaterThanOrEqual(6.2);expect(proof.primitive.out).toBeGreaterThanOrEqual(9);}
+  });
+
   it("dresses the moves in the recording's own words, the brand's objects and the director's shot calls", async () => {
     const t = timeline([
       { t: 0.5, kind: "select", stepId: "s1", value: "ta-IN", bbox: [600, 400, 230, 33] },

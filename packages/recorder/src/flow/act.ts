@@ -33,7 +33,9 @@ async function clickWithRecovery(
   trial = false,
 ) {
   try {
-    await locator.click({ trial, timeout: 2000 });
+    if (!trial && await locator.evaluate((el) => el instanceof HTMLInputElement && el.type === "radio"))
+      await locator.check({ timeout: 2000 });
+    else await locator.click({ trial, timeout: 2000 });
   } catch (error) {
     signal.throwIfAborted();
     if (
@@ -49,7 +51,9 @@ async function clickWithRecovery(
       viewport ? viewport.height - 2 : 0,
     );
     await delay(300, undefined, { signal });
-    await locator.click({ trial, timeout: 2000 });
+    if (!trial && await locator.evaluate((el) => el instanceof HTMLInputElement && el.type === "radio"))
+      await locator.check({ timeout: 2000 });
+    else await locator.click({ trial, timeout: 2000 });
   }
 }
 

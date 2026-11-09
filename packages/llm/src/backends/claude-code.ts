@@ -44,6 +44,7 @@ const LABEL = "Claude Code";
 
 type ResultMessage = {
   type: "result";
+  usage?: {input_tokens?:number;cache_read_input_tokens?:number;cache_creation_input_tokens?:number;output_tokens?:number};
   is_error?: boolean;
   result?: string;
   session_id?: string;
@@ -104,6 +105,7 @@ export const claudeCode: LlmBackend = {
             LABEL,
             `${message?.result ?? ""}\n${r.stderr}\n${r.stdout}`,
           );
+        if (message.usage) task.onUsage?.({input:(message.usage.input_tokens??0)+(message.usage.cache_read_input_tokens??0)+(message.usage.cache_creation_input_tokens??0),cached:message.usage.cache_read_input_tokens??0,output:message.usage.output_tokens??0,context:0});
         if (message.structured_output === undefined)
           throw new LlmError(
             "llm.invalid",
@@ -206,7 +208,10 @@ export const claudeCode: LlmBackend = {
             }
           }
         }
-        if (e.type === "result") final = e;
+        if (e.type === "result") {
+          final = e;
+          if(e.usage) task.onUsage?.({input:(e.usage.input_tokens??0)+(e.usage.cache_read_input_tokens??0)+(e.usage.cache_creation_input_tokens??0),cached:e.usage.cache_read_input_tokens??0,output:e.usage.output_tokens??0,context:0});
+        }
       },
     });
     if (!final || r.code !== 0 || final.is_error) {

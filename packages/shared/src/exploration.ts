@@ -175,14 +175,16 @@ export const BrowserTraceStep = z.object({
   settle: z.enum(["dom-stable", "network-idle", "timeout"]).optional(),
   outcome: z.enum(["verified", "unverified"]).optional(),
   execution: z.enum(["confirmed", "uncertain"]).optional(),
+  /** Later trusted wait that proved this exact non-mutating condition. */
+  resolvedBy: z.number().int().positive().optional(),
 });
 const CurrentBrowserTrace = z.object({
-  schemaVersion: z.literal(2),
+  schemaVersion: z.literal(3),
   steps: z.array(BrowserTraceStep),
 });
 export const BrowserTrace = z.preprocess((raw) => {
   const trace = raw as { schemaVersion?: number } | undefined;
-  return trace?.schemaVersion === 1 ? { ...trace, schemaVersion: 2 } : raw;
+  return [1, 2].includes(trace?.schemaVersion ?? 0) ? { ...trace, schemaVersion: 3 } : raw;
 }, CurrentBrowserTrace);
 
 /** Facts from the actual owned Chrome process; flags alone never establish GPU use. */

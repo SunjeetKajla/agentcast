@@ -202,7 +202,7 @@ export async function shotContent(file: string, storyboard: Storyboard, timeline
     out[beat.id] = { t, box: toView(box), fill, focus: toView(busiestRegion(gray, W, H)) };
     // A page with no structure in its DOM, just before each action: is it a drawn board?
     const moments = timeline.events.filter((e) => e.flowId === beat.flowId && e.t >= beat.in! && e.t <= beat.out! && e.layout && !e.layout.panel && !e.layout.groups.some((g) => g.kind !== "rows"));
-    for (const event of moments) {
+    for (const event of moments.reverse()) {
       const at = withinBeat(event.layout!.at ?? event.t);
       const found = pixelColumns(await frameAt(file, at, signal, [W * 5, H * 5]), W * 5, H * 5);
       if (found) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Script, Storyboard, jobPaths, type GateDecision } from "@agentcast/shared";
+import { Script, Storyboard, ProductionReview, jobPaths, type GateDecision } from "@agentcast/shared";
 import { readArtifact } from "@/lib/api";
 import { useArtifact } from "@/lib/useArtifact";
 import { EASE, MOTION_OK, STAGGER, gsap, useGSAP, settle } from "@/lib/motion";
@@ -52,6 +52,8 @@ export default function StoryboardReview({
   onApprove: (decision: GateDecision<"gate-script">) => Promise<unknown>;
 }) {
   const storyboard = useArtifact(jobId, jobPaths.storyboard, Storyboard, versions[jobPaths.storyboard]);
+  const coverage = useArtifact(jobId, jobPaths.productionReview, ProductionReview, versions[jobPaths.productionReview]);
+  const [acceptLimited, setAcceptLimited] = useState(false);
   const [scripts, setScripts] = useState<Record<string, Script>>();
   const [lines, setLines] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
@@ -117,6 +119,7 @@ export default function StoryboardReview({
 
   return (
     <section ref={root} className="sb" aria-label="The script">
+      {coverage.data?.limited && <div role="alert"><p>{coverage.data.message}</p><label><input type="checkbox" checked={acceptLimited} onChange={(e) => setAcceptLimited(e.target.checked)} /> I approve a focused demo using only the recorded flows.</label></div>}
       <FilmPlan jobId={jobId} versions={versions} />
       <ol className="sb-list">
         {storyboard.data.beats.map((beat) => (
@@ -147,7 +150,7 @@ export default function StoryboardReview({
       <div className="rv-foot">
         <span className="rv-note">{edited ? `${edited} ${edited === 1 ? "line" : "lines"} edited` : "Edit any line, or approve it as it is."}</span>
         <span className="spacer" />
-        <button type="button" className="ab ab-f" onClick={approve} disabled={sending}>
+        <button type="button" className="ab ab-f" onClick={approve} disabled={sending || Boolean(coverage.data?.limited && !acceptLimited)}>
           {sending ? "Approving…" : edited ? `Approve with ${edited} ${edited === 1 ? "edit" : "edits"}` : "Approve the script"} <span className="arr" aria-hidden="true">→</span>
         </button>
       </div>

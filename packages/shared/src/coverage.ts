@@ -2,13 +2,13 @@ import { z } from "zod";
 
 /** Bounded exploration of observed links, never a claim of an exhaustive site crawl. */
 export const ExplorationBudget = z.object({
-  maxFlows: z.number().int().min(1).max(12).default(6),
+  maxFlows: z.number().int().min(1).max(12).default(3),
   maxSections: z.number().int().min(1).max(24).default(12),
-  maxScouts: z.number().int().min(1).max(4).default(3),
-  scoutMaxActions: z.number().int().positive().max(64).default(18),
-  flowMaxActions: z.number().int().positive().max(96).default(32),
-  scoutTimeoutMs: z.number().int().positive().max(600_000).default(240_000),
-  flowTimeoutMs: z.number().int().positive().max(600_000).default(300_000),
+  maxScouts: z.number().int().min(1).max(4).default(1),
+  scoutMaxActions: z.number().int().positive().max(64).default(12),
+  flowMaxActions: z.number().int().positive().max(96).default(20),
+  scoutTimeoutMs: z.number().int().positive().max(600_000).default(120_000),
+  flowTimeoutMs: z.number().int().positive().max(600_000).default(120_000),
 });
 export type ExplorationBudget = z.infer<typeof ExplorationBudget>;
 

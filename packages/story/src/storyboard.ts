@@ -146,6 +146,10 @@ export function checkDraft(
   }
   if (!d.beats.some((b) => b.spanId))
     problems.push("no beat shows any footage");
+  const shownFlows = new Set(d.beats.flatMap((b) => b.spanId && byId.has(b.spanId) ? [byId.get(b.spanId)!.flowId] : []));
+  for (const flowId of new Set(spans.map((s) => s.flowId))) {
+    if (!shownFlows.has(flowId)) problems.push(`include at least one recorded span from approved flow ${flowId}`);
+  }
   const footage = d.beats.reduce(
     (t, b) => t + (b.spanId ? (byId.get(b.spanId)?.seconds ?? 0) : 0),
     0,

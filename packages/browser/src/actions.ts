@@ -104,7 +104,7 @@ export async function performBrowserAction(
     dispatchStarted = true;
     return work();
   };
-  const tracker = trackSettle(page, { signal, timeoutMs: 4000 });
+  const tracker = trackSettle(page, { signal, timeoutMs: 2000 });
   try {
     signal.throwIfAborted();
     const resolved = target
@@ -150,7 +150,9 @@ export async function performBrowserAction(
     switch (action.action) {
       case "click":
         if (!locator) throw new Error("Target required");
-        await dispatch(() => locator.click({ timeout: 5000 }));
+        if (await locator.evaluate((el) => el instanceof HTMLInputElement && el.type === "radio"))
+          await dispatch(() => locator.check({ timeout: 5000 }));
+        else await dispatch(() => locator.click({ timeout: 5000 }));
         break;
       case "hover":
         if (!locator) throw new Error("Target required");
@@ -198,7 +200,7 @@ export async function performBrowserAction(
     const settled = await tracker.wait();
     const result = await verifyOutcome(page, step, before, {
       signal,
-      timeoutMs: 5000,
+      timeoutMs: action.action === "wait" && step.expect?.length ? 15_000 : 5000,
       locator,
       selectedValue,
     });

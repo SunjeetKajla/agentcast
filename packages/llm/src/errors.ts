@@ -5,6 +5,7 @@ export type LlmErrorCode =
   | "llm.auth"
   /** Subscription usage or rate limit. Retry later. */
   | "llm.limit"
+  | "llm.budget"
   | "llm.timeout"
   | "llm.cancelled"
   /** The answer didn't match the schema, even after one repair round. */

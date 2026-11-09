@@ -2,6 +2,11 @@ import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { expect, it } from "vitest";
 import { run } from "./spawn";
+import { LlmError } from "./errors";
+
+it("stops a running CLI when the usage callback rejects its budget", async () => {
+  await expect(run({cmd:process.execPath,args:["-e","console.log('usage');setInterval(()=>{},1000)"],cwd:process.cwd(),env:process.env,timeoutMs:5000,label:"fixture",onLine:()=>{throw new LlmError("llm.budget","budget reached");}})).rejects.toMatchObject({code:"llm.budget"});
+});
 
 it.skipIf(process.platform === "win32")(
   "force-kills an uncooperative CLI and its descendants immediately on cancellation",

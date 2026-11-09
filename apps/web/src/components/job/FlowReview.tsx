@@ -204,15 +204,17 @@ export default function FlowReview({
                   />
                   {flow.whyItMatters && <p className="rv-why">{flow.whyItMatters}</p>}
                   <p className="rv-meta">
-                    {flow.scoring && <>{ROLE[flow.scoring.storyRole]} · judge score {Math.round(flow.scoring.score * 100)} · </>}
+                    {replayed && flow.scoring && <>{ROLE[flow.scoring.storyRole]} · judge score {Math.round(flow.scoring.score * 100)} · </>}
                     {flow.steps.length} steps
                     {flow.rehearsal?.seconds ? ` · about ${Math.round(flow.rehearsal.seconds)} s` : ""}
                     {flow.source === "tour" && " · guided tour"}
-                    {!replayed && <span className="rv-bad"> · didn’t replay: {reasonOf(flow.rehearsal?.reason)}</span>}
+                    {!replayed && <span className="rv-bad"> · needs repair before filming</span>}
                   </p>
+                  {!replayed && <details className="rv-meta"><summary>Why this flow is unavailable</summary><p>{reasonOf(flow.rehearsal?.reason)}</p></details>}
+                  {pick.length > 0 && <p className="rv-meta">{replayed ? "Rehearsal evidence" : "Observed frames · complete replay not verified"}</p>}
                 </div>
                 <div className="frames" data-ui>
-                  {pick.length ? pick.map((src, k) => <img key={k} className="fr" src={src} alt={`${row.title}, frame ${k + 1}`} loading="lazy" />) : <span className="fr fr-empty">No frames</span>}
+                  {pick.length ? pick.map((src, k) => <img key={k} className="fr" src={src} alt={`${row.title}, frame ${k + 1}`} loading="lazy" />) : <span className="fr fr-empty">No replay evidence</span>}
                 </div>
                 <div className="rv-order">
                   <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label={`Move “${row.title}” up`}>↑</button>

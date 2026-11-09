@@ -16,7 +16,7 @@ import { BACKENDS, type AgentResult, type AgentTask, type BackendName, type Dete
 
 export { LlmError, type LlmErrorCode } from "./errors.ts";
 export { UNTRUSTED_RULE, untrusted } from "./prompt.ts";
-export type { AgentResult, AgentTask, BackendName, Detection, JsonTask, LlmBackend, LlmEvent, OnEvent, Tier } from "./types.ts";
+export type { AgentResult, AgentTask, BackendName, Detection, JsonTask, LlmBackend, LlmEvent, OnEvent, Tier, TokenUsage } from "./types.ts";
 export { BACKENDS } from "./types.ts";
 
 const DEFAULT_MODELS: Record<BackendName, Record<Tier, string | undefined>> = {

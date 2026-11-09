@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FlowsFile,
+  ProductionReview,
   JobConfig,
   Timeline,
   jobPaths,
@@ -145,6 +146,7 @@ describe("record stage", () => {
   it("skips a flow whose takes all fail and keeps the rest", async () => {
     await approveBoth();
     await makeRecord({ recordFlow: fakeFilm(["flow-export"]) })(ctx);
+    expect(await ctx.read(jobPaths.productionReview,ProductionReview)).toMatchObject({limited:true,missing:["flow-export"],recorded:["flow-template"]});
     const timeline = await ctx.read(jobPaths.timeline("desktop"), Timeline);
     expect(timeline.flows).toEqual([
       { flowId: "flow-template", in: 0, out: 6 },

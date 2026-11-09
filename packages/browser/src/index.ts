@@ -32,6 +32,7 @@ import { writeArtifact } from "@agentcast/shared/node";
 import type { ExplorationAgent } from "./types.ts";
 import { launchExplorationChrome } from "./chrome.ts";
 import { SECRET, DESTRUCTIVE } from "./safety.ts";
+import { resolveConditionWaits } from "./recovery.ts";
 import {
   BrowserAction as Action,
   BrowserTarget as Target,
@@ -303,15 +304,16 @@ export function createBrowserAgent(options: {
           await writeArtifact(
             join(options.dir, jobPaths.explorationTrace(task.id)),
             Trace,
-            { schemaVersion: 2, steps: trace },
+            { schemaVersion: 3, steps: trace },
           );
           let screenshot: string | undefined;
-          if (hasFreshImage && !task.storageState && observation?.image) {
-            screenshot = `explore/frames/${task.id}/${trace.length}.png`;
-            await writeFile(
-              join(options.dir, screenshot),
-              Buffer.from(observation.image, "base64"),
-            );
+          if (hasFreshImage && !task.storageState && observation && !observation.hasSecretFields) {
+            const file = `explore/frames/${task.id}/${trace.length}.png`;
+            try {
+              const page = context!.pages()[0]!;
+              await writeFile(join(options.dir, file), observation.image ? Buffer.from(observation.image, "base64") : await page.screenshot({type:"png",timeout:2000,mask:[page.locator('input,textarea,[contenteditable=true]')]}));
+              screenshot = file;
+            } catch { task.signal.throwIfAborted(); }
           }
           if (!task.signal.aborted)
             await task.onStep?.({
@@ -422,13 +424,24 @@ export function createBrowserAgent(options: {
             },
           },
         ];
+        let observationChars = 0;
         const content = () => {
-          const { image, ...data } = observation!;
+          const { image, ...observed } = observation!;
+          const visible = observed.targets.filter((t) => t.inViewport !== false);
+          const targets = visible.slice(0, 30).map((t) => Object.fromEntries(Object.entries(t)
+            .filter(([key, value]) => key !== "inViewport" && value !== "" && value !== undefined)
+            .map(([key, value]) => [key, typeof value === "string" && key !== "id" && key !== "href" ? value.slice(0, 90) : value])));
+          const data = { ...observed, text: observed.text.slice(0, 1400), targets,
+            omittedTargets: observed.targets.length - targets.length,
+            hint: "Scroll to reveal more controls. observe({screenshot:true}) returns pixels when needed." };
+          const serialized = JSON.stringify(data);
+          observationChars += serialized.length;
+          if (observationChars > 80_000) throw new Error("Browser observation budget exhausted; submit the verified partial result and blocker now.");
           return {
             content: [
               {
                 type: "text",
-                text: untrusted("browser observation", JSON.stringify(data)),
+                text: untrusted("browser observation", serialized),
               },
               ...(image
                 ? [{ type: "image", data: image, mimeType: "image/png" }]
@@ -467,7 +480,7 @@ export function createBrowserAgent(options: {
               .object({ screenshot: z.boolean().optional() })
               .strict()
               .parse(args);
-            await observe(parsed.screenshot ?? true);
+            await observe(parsed.screenshot ?? false);
             return content();
           }
           if (name === "act_sequence") {
@@ -650,6 +663,7 @@ export function createBrowserAgent(options: {
                   target_placeholder: target?.placeholder,
                   near_text: target?.near,
                   value: error.step.value,
+                  expect: error.step.expect,
                   result_url_path: new URL(observation!.url).pathname,
                   result_url: observation!.url,
                   outcome: "unverified",
@@ -663,11 +677,12 @@ export function createBrowserAgent(options: {
           let observationError: unknown,
             fresh = false;
           try {
-            await observe(!suppressScreenshot);
+            await observe(false);
             fresh = true;
           } catch (error) {
             observationError = error;
           }
+          resolveConditionWaits(trace, result.step);
           await record(
             {
               action: action.action,
@@ -763,7 +778,7 @@ export function createBrowserAgent(options: {
             prompt: [
               UNTRUSTED_RULE,
               task.request.goal,
-              "Use only the agentcast browser tools. Observe first. Each action already returns an updated observation: don't observe again unless the state is stale or an action errors. Use waitFor for a specific result instead of guessing sleep durations. act_sequence can type and press Enter with one model round trip; inspect clicks and navigation results before another decision. Submit your report through submit, then finish. Browser actions are the execution evidence; never claim actions you did not perform.",
+              "Use only the agentcast browser tools. Observe first; request screenshot:true only when pixels are needed. Never print the whole tool response as text: image blocks must be forwarded with image(), never serialized. Prefer the shortest 3–6 meaningful actions. Leave incidental sample-rate, pace and cosmetic controls at their defaults unless required by the goal. Do not collapse and reopen a plan merely to demonstrate it. Each action already returns an updated observation: don't observe again unless the state is stale or an action errors. Use waitFor for a specific result instead of guessing sleep durations. act_sequence can type and press Enter with one model round trip; inspect clicks and navigation results before another decision. Submit your report through submit, then finish. Browser actions are the execution evidence; never claim actions you did not perform.",
             ].join("\n\n"),
             signal: task.signal,
             timeoutMs: 300_000,

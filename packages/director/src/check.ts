@@ -125,6 +125,10 @@ export function lint(
     issues.push(error("segments", "a guide (tutorial) has only shots"));
   for (const kind of ["stat", "montage"] as const)
     if (edl.segments.filter((s) => s.kind === kind).length > 1) issues.push(error("segments", `at most one ${kind}`));
+  const outputs = edl.segments.filter((s) => s.kind === "primitive" && s.primitive.type === "output");
+  if (outputs.length > 1) issues.push(error("segments", "at most one product audio sample; keep the film on the product workflows"));
+  for (const segment of outputs) if (segment.kind === "primitive" && segment.primitive.type === "output" && segment.primitive.seconds > 3)
+    issues.push(error(`segments (${segment.id})`, "a product audio sample lasts at most 3 seconds"));
 
   const fullText = (at: string, what: string, text: Record<string, string>) => {
     const missing = langs.filter((l) => !text[l]?.trim());

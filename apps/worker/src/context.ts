@@ -1,3 +1,4 @@
+import { meteredLlm } from "./usage.ts";
 import { join } from "node:path";
 import {
   GATE_DECISIONS,
@@ -84,7 +85,7 @@ export function createContext(opts: {
     progress: (progress, message) =>
       emit({ type: "progress", stage, progress: Math.min(1, Math.max(0, progress)), message }),
     emit,
-    llm: sharedLlm(),
+    llm: meteredLlm(sharedLlm(), dir, stage, () => emit({ type: "artifact", stage, path: "llm/usage.json" })),
     llmProgress: (e) => { emit({ type: "llm", stage, kind: e.kind, text: e.text }); },
     async decision(gate) {
       try {

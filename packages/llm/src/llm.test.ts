@@ -92,6 +92,13 @@ const wire = (backend: BackendName) =>
   );
 
 describe.each(BACKENDS)("%s backend", (backend) => {
+  test("reports numeric usage and propagates a budget rejection", async () => {
+    process.env.FAKE_ANSWER = wire(backend);
+    const used: unknown[] = [];
+    await llmFor(backend).json({prompt:"fixture",schema:Answer,tier:"fast",onUsage:(u)=>used.push(u)});
+    expect(used).toEqual([expect.objectContaining({input:10,output:5})]);
+    await expect(llmFor(backend).agent({cwd:dir,prompt:"fixture",tier:"fast",onUsage:()=>{throw new LlmError("llm.budget","budget reached");}})).rejects.toMatchObject({code:"llm.budget"});
+  });
   test("json: answers, checked by zod, with the lockdown and no secrets", async () => {
     process.env.FAKE_ANSWER = wire(backend);
     const events: LlmEvent[] = [];

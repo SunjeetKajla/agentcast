@@ -145,7 +145,7 @@ export function toFlow(
         issues.push(`step ${i + 1} jumps to a URL instead of clicking there`);
       continue;
     }
-    if (action === "wait" && !raw.value) continue;
+    if (action === "wait" && !raw.value && !raw.expect?.length) continue;
 
     const act: StepAction = clicked ? "click" : action;
     const target = targetOf(raw, act);

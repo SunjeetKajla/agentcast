@@ -298,6 +298,12 @@ describe("storyboard", () => {
     ).toEqual([]);
   });
 
+  it("requires footage from every approved recorded flow", () => {
+    const draft = {beats:[beat("hook"),beat("core",spans[0]!.id),beat("cta")]} as never;
+    const extra = {...spans[0]!,id:"other",flowId:"f2"};
+    expect(checkDraft(draft,[...spans,extra],60).join()).toContain("approved flow f2");
+  });
+
   it("requires one opening hook and one closing call to action before accepting a model plan", () => {
     const wrong = {
       beats: [

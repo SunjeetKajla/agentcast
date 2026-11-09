@@ -74,8 +74,10 @@ function windowFor(frame: Rect, c: SceneContext) {
 }
 
 const TILTS = {
-  none: { from: [10, -4, 0.6, 0.94], mid: [0, 0, 0, 1], to: [0, 0, 0, 1.04] },
-  soft: { from: [24, -14, 3, 0.86], mid: [7, -5, 0.6, 1], to: [1, 2, 0, 1.05] },
+  // A flat window still pushes through the result; a 4% move over a whole
+  // sample read as a frozen page, with only its playback timer changing.
+  none: { from: [10, -4, 0.6, 0.94], mid: [0, 0, 0, 1], to: [0, 0, 0, 1.16] },
+  soft: { from: [24, -14, 3, 0.86], mid: [7, -5, 0.6, 1], to: [1, 2, 0, 1.1] },
   strong: { from: [26, -26, 5, 0.82], mid: [13, -15, 2.5, 1], to: [7, -8, 1, 1.08] },
 };
 

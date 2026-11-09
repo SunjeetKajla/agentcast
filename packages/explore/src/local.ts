@@ -498,12 +498,14 @@ export function localBrowserAdapter(
         schemaVersion: 1,
         byFormFactor: { desktop: {} },
       });
+      const steps: Flow["steps"] = [];
+      let currentStep = flow.steps[0]?.id ?? "start";
       try {
         return await withPage(flow.startUrl, options, async (page) => {
           const started = Date.now();
-          const steps = [];
           const dropped: string[] = [];
           for (const step of flow.steps) {
+            currentStep = step.id;
             options.signal?.throwIfAborted();
             const before = await page.locator("body").innerText();
             const beforeUrl = page.url();
@@ -660,6 +662,7 @@ export function localBrowserAdapter(
         return {
           flow: {
             ...flow,
+            steps: flow.steps.map((s) => steps.find((done) => done.id === s.id) ?? s),
             selected: false,
             rehearsal: {
               ok: false,
@@ -669,7 +672,7 @@ export function localBrowserAdapter(
                 error instanceof PageAccessError ||
                 /^Step [\w-]+: /.test((error as Error).message)
                   ? (error as Error).message
-                  : "A reported step or its expected result could not be replayed uniquely in a fresh browser.",
+                  : `Step ${currentStep}: ${/Outcome/.test((error as Error).name) ? "the expected result was not verified" : "the target or action could not be replayed uniquely"}. Completed step frames are retained.`,
             },
           },
           replay,
@@ -749,7 +752,8 @@ async function clickWithRecovery(
   signal?: AbortSignal,
 ) {
   try {
-    await locator.click({ timeout: 4000 });
+    if (await locator.evaluate((el) => el instanceof HTMLInputElement && el.type === "radio")) await locator.check({ timeout: 4000 });
+    else await locator.click({ timeout: 4000 });
   } catch (error) {
     signal?.throwIfAborted();
     // A timeout after a dispatched click could duplicate a state change; only retry hit-test failures.

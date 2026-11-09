@@ -309,7 +309,8 @@ export async function discoverProduct(
       if (
         offSite(candidate, o.url) ||
         (o.publicMode && candidate.needs_sign_in) ||
-        DESTRUCTIVE.test([candidate.title, ...candidate.outline].join(" "))
+        DESTRUCTIVE.test([candidate.title, ...candidate.outline].join(" ")) ||
+        (!o.creative.prompt?.match(/contact|inquiry|sales form/i) && /contact|inquiry|lead form/i.test(candidate.title + " " + candidate.start_url))
       )
         continue;
       const start = coverageUrl(candidate.start_url || scoutEntry, scoutEntry);
@@ -356,6 +357,24 @@ export async function discoverProduct(
     coverage.limits.candidateFlows = candidates.length;
     await saveCoverage(o, coverage);
     // Access barriers stop this section only. Other authorized sections can still be public.
+  }
+  // A short scout can stop at the first showcase. Use already observed entrance links
+  // to reserve the remaining bounded attempts for likely interactive surfaces.
+  // These are hypotheses only: focused execution and fresh rehearsal still prove them.
+  if (o.publicMode && candidates.length < 2) {
+    const known = new Set(candidates.map((c) => c.start_url));
+    const entrances = local.facts.links.flatMap((link) => {
+      const start = coverageUrl(link.href, local.facts.url, link.text);
+      if (!start || known.has(start) || /contact|inquiry|blog|stories|pricing|trust/i.test(start)) return [];
+      const interactive = /playground|demo|interactive|speech|canvas|editor|builder|templates|cowork/i.test(start + " " + link.text);
+      return interactive ? [{start,label:link.text}] : [];
+    });
+    for (const entrance of entrances) {
+      if (candidates.length >= budget.maxFlows) break;
+      if (known.has(entrance.start)) continue;
+      known.add(entrance.start);
+      candidates.push(Candidate.parse({title:`Explore ${(entrance.label || new URL(entrance.start).pathname).replace(/^explore\s+/i, "")}`,start_url:entrance.start,why_it_matters:"An observed public entrance may expose another product outcome; execution is not yet verified.",outline:["Inspect the public controls at this observed entrance.","Demonstrate one useful interactive outcome using defaults; prefer inline samples over opening external API consoles.","Report a blocker if no useful public interaction is available."],performed:false,needs_sign_in:false,steps:[]}));
+    }
   }
   coverage.limits.candidateFlows = candidates.length;
   await saveCoverage(o, coverage);
@@ -498,7 +517,10 @@ export async function executeFlows(o: ExploreOptions): Promise<Flow[]> {
         continue;
       }
       let previous: string | undefined;
+      if (budgetOf(o).maxFlows <= 3 && [...results.values()].filter(f => f.rehearsal?.ok && f.steps.length >= 3 && !/contact|inquiry/i.test(f.title)
+        && f.steps.some((step) => ["type","select","press"].includes(step.action) || (step.action === "click" && !/mute|accept|cookie/i.test(step.target?.text ?? "")))).length >= 2) break;
       for (let attempt = 0; attempt < 2; attempt++) {
+        if (attempt && /budget|captcha|verify your browser|sign.in|two consecutive control actions/i.test(previous ?? "")) break;
         try {
           const run = await agent(
             o,
@@ -518,13 +540,30 @@ export async function executeFlows(o: ExploreOptions): Promise<Flow[]> {
             false,
             coverage,
           );
-          const normalized = toFlow(FlowRunResult.parse(run.result), {
+          const report = FlowRunResult.parse(run.result);
+          const normalized = toFlow(report, {
             id,
             candidate,
             runId: run.runId,
             productUrl: o.url,
             startedAt: startUrl,
           });
+          if (o.publicMode) {
+            const { access } = await import("node:fs/promises");
+            const { BrowserTrace } = await import("@agentcast/shared");
+            const evidence = await o.io.read(jobPaths.explorationTrace(attempt ? `${id}-repair` : id), BrowserTrace).catch((error) => {
+              if (!missing(error)) throw error;
+              return undefined;
+            });
+            if (evidence) {
+              const images = [];
+              for (let n = 1; n <= evidence.steps.length; n++) {
+                const file = `explore/frames/${attempt ? `${id}-repair` : id}/${n}.png`;
+                if (await access(join(o.dir,file)).then(()=>true,()=>false)) images.push(file);
+              }
+              if (images.length && normalized.flow.steps[0]) normalized.flow.steps[0].frame = images.at(-1);
+            }
+          }
           if (normalized.issues.length) {
             previous = [...new Set(normalized.issues)].join("; ");
             await remember({
@@ -540,6 +579,10 @@ export async function executeFlows(o: ExploreOptions): Promise<Flow[]> {
             previous =
               rehearsed.flow.rehearsal?.reason ?? "The local rehearsal failed.";
           }
+          if (previous) previous += "\nPrior execution evidence (hints only; verify afresh): " + JSON.stringify({
+            avoid: report.steps.filter((s) => s.outcome === "unverified").map((s) => ({action:s.action,target:s.target_text})),
+            verifiedPath: report.steps.filter((s) => s.outcome === "verified" && s.action !== "navigate").map((s) => ({action:s.action,target:s.target_text,role:s.target_role,near:s.near_text,value:s.value})),
+          }).slice(0,2000);
         } catch (error) {
           o.signal?.throwIfAborted();
           // Interrupted actions have durable evidence. Never replay them as an automatic repair.

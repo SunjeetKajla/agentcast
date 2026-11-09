@@ -172,6 +172,19 @@ describe.skipIf(!available)("flow behavior in Chromium", () => {
       /expected heading.*Q4 Launch.*saw dialog.*Upgrade to Pro/,
     );
   });
+
+  it("does not learn an incidental consent banner but preserves explicit consent checks", async () => {
+    await page.setContent("<p>Before</p>");
+    const before = await snapshotOutcome(page);
+    await page.setContent("<h1>Result ready</h1><h2>We value your privacy</h2>");
+    const result = await verifyOutcome(page,{id:"s1",action:"click",target:{role:"button",text:"Open playground"}},before);
+    expect(result.learned).toContainEqual({type:"element",role:"heading",name:"Result ready"});
+    expect(result.learned).not.toContainEqual({type:"element",role:"heading",name:"We value your privacy"});
+    const consent = await verifyOutcome(page,{id:"s1",action:"click",target:{role:"button",text:"Cookie settings"}},before);
+    expect(consent.learned).toContainEqual({type:"element",role:"heading",name:"We value your privacy"});
+    await page.getByRole("heading",{name:"We value your privacy"}).evaluate((el)=>el.remove());
+    await expect(verifyOutcome(page,{id:"s1",action:"click",expect:[{type:"element",role:"heading",name:"We value your privacy"}]},before,{timeoutMs:200})).rejects.toThrow("expected heading");
+  });
   it("ignores spinner/timestamp-only changes and invisible text", async () => {
     await page.setContent(
       '<p>Dashboard</p><div role="progressbar">1%</div><time>10:30:00</time><h1 style="position:absolute;top:2000px">Q4 Launch</h1>',

@@ -23,9 +23,9 @@ export function explorationBudgetFromEnv(env: NodeJS.ProcessEnv = process.env) {
       : fallback;
   };
   return {
-    maxFlows: integer("AGENTCAST_EXPLORE_MAX_FLOWS", 6, 12),
+    maxFlows: integer("AGENTCAST_EXPLORE_MAX_FLOWS", 3, 12),
     maxSections: integer("AGENTCAST_EXPLORE_MAX_SECTIONS", 12, 24),
-    maxScouts: integer("AGENTCAST_EXPLORE_MAX_SCOUTS", 3, 4),
+    maxScouts: integer("AGENTCAST_EXPLORE_MAX_SCOUTS", 1, 4),
   };
 }
 

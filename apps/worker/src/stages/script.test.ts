@@ -8,6 +8,7 @@ import {
   FlowsFile,
   JobConfig,
   ProductBrief,
+  ProductionReview,
   Script,
   Storyboard,
   Timeline,
@@ -67,6 +68,13 @@ afterEach(async () => {
 });
 
 describe("recorded footage to bilingual scripts", () => {
+  it("stops automatic editing when recording lost approved coverage", async () => {
+    ctx.config.autopilot = true;
+    ctx.llm = {json:vi.fn(),agent:vi.fn()} as unknown as Llm;
+    await ctx.write(jobPaths.productionReview,ProductionReview,{schemaVersion:1,selected:["a","b"],recorded:["a"],missing:["b"],seconds:10,limited:true,message:"Only one approved flow recorded."});
+    await expect(script(ctx)).rejects.toThrow("Turn off autopilot");
+    expect(ctx.llm.json).not.toHaveBeenCalled();
+  });
   it("shows real footage frames to the storyboard writer and writes validated EN/HI artifacts", async () => {
     const file = await ctx.read(jobPaths.flows, FlowsFile);
     const flow = file.flows[0]!;

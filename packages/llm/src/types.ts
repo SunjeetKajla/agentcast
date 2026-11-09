@@ -12,12 +12,15 @@ export type LlmEvent = {
   text: string;
 };
 export type OnEvent = (event: LlmEvent) => void;
+/** Per-turn deltas, not repeated cumulative session totals. Cached input is included in input. */
+export type TokenUsage = { input: number; cached: number; output: number; context: number };
 
 export type JsonTask<S extends z.ZodType> = {
   /** Put website content in through untrusted() (AGENTS.md rule 7). */
   prompt: string;
   schema: S;
   tier: Tier;
+  onUsage?: (usage: TokenUsage) => void;
   /** Absolute paths of screenshots the model should look at. */
   images?: string[];
   timeoutMs?: number;
@@ -25,6 +28,7 @@ export type JsonTask<S extends z.ZodType> = {
 };
 
 export type AgentTask = {
+  onUsage?: (usage: TokenUsage) => void;
   /** The workspace. The agent can read and edit files here and nowhere else. */
   cwd: string;
   prompt: string;

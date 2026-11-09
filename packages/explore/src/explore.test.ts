@@ -140,6 +140,13 @@ describe("toFlow", () => {
     expect(flow.agentRunId).toBe("run-1");
   });
 
+  it("retains a verified condition wait without a duration and drops empty waits", () => {
+    const report = FlowRunResult.parse({flow_title:"Wait for analysis",completed:true,steps:[{action:"click",target_text:"Run"},{action:"wait",outcome:"verified",expect:[{type:"text",text:"Analysis ready",match:"exact"}]},{action:"wait"}]});
+    const {flow} = toFlow(report,ctx);
+    expect(flow.steps.map((s)=>s.action)).toEqual(["click","wait"]);
+    expect(flow.steps[1]?.expect).toEqual([{type:"text",text:"Analysis ready",match:"exact"}]);
+  });
+
   it("gates a redacted secret even when its label does not look like a password", () => {
     const report = FlowRunResult.parse({
       flow_title: "Sign in",
@@ -559,7 +566,7 @@ describe("scoring and selection", () => {
     );
     const out = selectFlows(flows, judged, { hasFocus: false, max: 4 });
     const picked = out.filter((s) => s.flow.selected).map((s) => s.flow.id);
-    expect(picked).toEqual(["login", "chart", "dash", "share"]); // setup → core → payoff → share; a 9 s sign-in is short enough
+    expect(picked).toEqual(["chart", "dash", "share"]); // A low-value setup is not an independent product demonstration.
     expect(picked).toContain("chart");
     expect(picked).not.toContain("broken");
     expect(picked).not.toContain("chart2"); // too similar to chart

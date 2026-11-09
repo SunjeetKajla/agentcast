@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FlowsFile, STAGES, jobPaths, variantMatrix, voiced, type JobEvent } from "@agentcast/shared";
+import { FlowsFile, LlmUsage, STAGES, jobPaths, variantMatrix, voiced, type JobEvent } from "@agentcast/shared";
 import AppShell, { type Connection } from "@/components/app/AppShell";
 import Field from "@/components/app/Field";
 import RunTimeline from "@/components/app/RunTimeline";
@@ -41,6 +41,7 @@ export default function JobView({ id }: { id: string }) {
   const [cancelling, setCancelling] = useState(false);
   const [cancelError, setCancelError] = useState<string>();
   const flowsFile = useArtifact(id, jobPaths.flows, FlowsFile, view?.artifacts[jobPaths.flows]);
+  const usage = useArtifact(id, jobPaths.llmUsage, LlmUsage, view?.artifacts[jobPaths.llmUsage]);
 
   useEffect(() => {
     if (!sure) return;
@@ -127,7 +128,7 @@ export default function JobView({ id }: { id: string }) {
       ) : gate === "gate-script" ? (
         <StoryboardReview jobId={job.id} langs={job.config.variants.langs} versions={view.artifacts} onApprove={(d) => decide("gate-script", d)} />
       ) : (
-        <PreviewReview job={job} version={view.artifacts[jobPaths.preview]} onDecide={(d) => decide("gate-preview", d)} />
+        <PreviewReview job={job} version={view.artifacts[jobPaths.preview]} qualityVersion={view.artifacts[jobPaths.previewQuality]} onDecide={(d) => decide("gate-preview", d)} />
       );
   } else if (job.status === "queued" || !stage) {
     title = "Starting";
@@ -180,6 +181,7 @@ export default function JobView({ id }: { id: string }) {
         <div><dt>Videos</dt><dd>{n} <small>at 1080p</small></dd></div>
         <div><dt>Video</dt><dd>{modeName(job).split(" ")[0]} <small>{voiced(job.config) ? "narrated" : "music-led"}</small></dd></div>
       </dl>
+      {usage.data && <p className="crumb">Reported model input: {usage.data.input.toLocaleString()} tokens · {usage.data.cached.toLocaleString()} cached · budget {usage.data.limit.toLocaleString()}. In-flight calls may exceed the budget before the CLI reports usage.</p>}
 
       <Field state={state} title={title} lead={lead} clock={clock} sub={sub}>{body}</Field>
 

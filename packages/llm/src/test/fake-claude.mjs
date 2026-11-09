@@ -36,7 +36,7 @@ else if (mode === "crash") {
   process.exit(1);
 } else if (flag("--output-format") === "json") {
   const answer = mode === "invalid" ? { wrong: true } : JSON.parse(process.env.FAKE_ANSWER ?? "{}");
-  out({ type: "result", subtype: "success", is_error: false, result: "", session_id: sessionId, structured_output: answer });
+  out({ type: "result", subtype: "success", is_error: false, result: "", session_id: sessionId, structured_output: answer, usage: {input_tokens:6,cache_read_input_tokens:4,output_tokens:5} });
 } else {
   out({ type: "system", subtype: "init", session_id: sessionId, tools: (flag("--tools") ?? "").split(","), apiKeySource: "none" });
   const edit = process.env.FAKE_EDIT ? JSON.parse(process.env.FAKE_EDIT) : undefined;
@@ -47,5 +47,5 @@ else if (mode === "crash") {
     out({ type: "user", message: { content: [{ type: "tool_result", content: "ok" }] }, session_id: sessionId });
   }
   out({ type: "assistant", message: { content: [{ type: "text", text: "Done." }] }, session_id: sessionId });
-  out({ type: "result", subtype: "success", is_error: false, result: "Done.", session_id: sessionId });
+  out({ type: "result", subtype: "success", is_error: false, result: "Done.", session_id: sessionId, usage: {input_tokens:6,cache_read_input_tokens:4,output_tokens:5} });
 }

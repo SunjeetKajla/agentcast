@@ -20,7 +20,7 @@ OBSERVE = r'''(() => {
  };
  const targets=all.filter(e=>!secret(e)).map((e,i)=>{
   const id=`o${seq}-${i}`;e.setAttribute('data-agentcast-target',id);
-  const tag=e.tagName.toLowerCase();const role=e.getAttribute('role')||({a:'link',button:'button',textarea:'textbox',select:'combobox',input:['checkbox','radio'].includes(e.type)?e.type:e.type==='search'?'searchbox':'textbox',summary:'button'}[tag])||'other';
+  const tag=e.tagName.toLowerCase();const role=e.getAttribute('role')||({a:'link',button:'button',textarea:'textbox',select:'combobox',input:['checkbox','radio'].includes(e.type)?e.type:e.type==='search'?'searchbox':e.type==='number'?'spinbutton':e.type==='range'?'slider':'textbox',summary:'button'}[tag])||'other';
   const region=e.closest('dialog,[role="dialog"],tr,[role="row"],article,section,li,[role="tabpanel"]');
   const heading=region?.querySelector('h1,h2,h3,h4,[role="heading"]');
   const near=heading&&heading!==e?(heading.textContent||'').trim().replace(/\s+/g,' ').slice(0,160):undefined;

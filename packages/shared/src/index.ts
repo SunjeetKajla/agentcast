@@ -21,3 +21,4 @@ export * from "./paths.ts";
 export * from "./exploration.ts";
 export * from "./coverage.ts";
 export * from "./recording-diagnostics.ts";
+export * from "./production.ts";

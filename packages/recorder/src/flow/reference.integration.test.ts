@@ -335,7 +335,8 @@ describe.skipIf(!available || media.includes(false))(
         outputPath: join(directory, "second.mp4"),
         timelinePath: join(directory, "second.timeline.json"),
       });
-      expect(again.flowTakes).toEqual([{ attempt: 1, status: "ok" }]);
+      expect(again.flowTakes).toEqual([expect.objectContaining({ attempt: 1, status: "ok", kind: "success" })]);
+      expect(again.timeline.duration - again.timeline.events.filter((e)=>e.kind==="settled").at(-1)!.t).toBeGreaterThanOrEqual(1.1);
       const after = await readArtifact(
         join(directory, "replay-plan.json"),
         ReplayPlan,
@@ -390,9 +391,9 @@ describe.skipIf(!available || media.includes(false))(
       raw.steps = raw.steps.slice(0, 1);
       const result = await recordFlow(Flow.parse(raw), options());
       expect(result.timeline.events[0]!.cursor!.t0).toBeLessThan(0.3);
-      expect(result.sourceDurationMs).toBeLessThan(2000);
+      expect(result.sourceDurationMs).toBeLessThan(3200); // Includes the verified result's 1.2 s tail.
     }, 30000);
-    it("shares the three-take limit when the initial target fails before capture", async () => {
+    it("stops after one deterministic target failure before capture", async () => {
       const raw = miniBoardFlow(app.url);
       raw.steps = [
         {
@@ -411,8 +412,8 @@ describe.skipIf(!available || media.includes(false))(
         locate: { timeoutMs: 150, settle: false },
       }).catch((error: unknown) => error);
       expect(error).toBeInstanceOf(FlowRecordingError);
-      expect((error as FlowRecordingError).takes).toHaveLength(3);
-      expect(prepare).toHaveBeenCalledTimes(3);
+      expect((error as FlowRecordingError).takes).toHaveLength(1);
+      expect(prepare).toHaveBeenCalledTimes(1);
       expect(
         (error as FlowRecordingError).takes.every(
           (take) => take.stepId === "missing",

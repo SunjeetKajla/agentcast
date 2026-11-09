@@ -142,14 +142,15 @@ const worthFraming = (r: Rect, view: { w: number; h: number }) =>
 type Option = { kind: Primitive["type"]; make: (seconds: number) => Primitive };
 
 /** What this shot could be, best first. */
-function optionsFor(shot: Shot, timeline: Timeline, tilt: "soft" | "strong", beat: number, content?: ShotContent, cursor = false, prefer: Primitive["type"][] = [], extra: { steps?: Record<string, StepLabel>; call?: ShotCall; reveal?: "rise" | "wireframe" } = {}): Option[] {
+function optionsFor(shot: Shot, timeline: Timeline, tilt: "soft" | "strong", beat: number, content?: ShotContent, cursor = false, prefer: Primitive["type"][] = [], extra: { steps?: Record<string, StepLabel>; call?: ShotCall; reveal?: "rise" | "wireframe"; payoff?: number } = {}): Option[] {
   const view = timeline.viewport;
   const flow = timeline.flows.find((f) => f.flowId === shot.flowId);
   const options: Option[] = [];
   const span = (from: number, seconds: number, firstNeeded = 0) => {
     // Starts so the footage has reached `from` by `firstNeeded` seconds in, stays in the flow.
     const limit = Math.min(flow?.out ?? shot.out, shot.out);
-    const start = Math.max(flow?.in ?? shot.in, shot.in, Math.min(from - firstNeeded, limit - seconds));
+    const needed = extra.payoff === undefined ? from - firstNeeded : Math.max(from - firstNeeded, extra.payoff - seconds + 1 / timeline.fps);
+    const start = Math.max(flow?.in ?? shot.in, shot.in, Math.min(needed, limit - seconds));
     return { in: r2(start), out: r2(Math.min(limit, start + seconds)) };
   };
 
@@ -400,6 +401,7 @@ export function ledPlan(o: LedInput): LedPlan {
   if (wants("wall") && pages.length >= 6)
     segments.push({ kind: "primitive", id: "wall", primitive: { type: "wall", pages: pages.slice(0, 16), focus: 0 }, seconds: r2(Math.max(8, skeleton.module.proofBeats) * beat), transitionIn: "cut" });
   const outputs = wants("output") ? [...(o.assets?.outputs ?? [])] : [];
+  let outputUsed = false;
   const disc = o.assets?.imagery?.find((i) => i.round)?.file;
   /** The language a flow chose, as a chip, when it chose one. */
   const languageOfFlow = (flowId: string) =>
@@ -407,16 +409,20 @@ export function ledPlan(o: LedInput): LedPlan {
       .filter((e) => e.flowId === flowId && e.kind === "select")
       .map((e) => chipFor(o.steps?.[`${flowId}/${e.stepId}`] ?? { action: "select", ...(typeof e.value === "string" ? { value: e.value } : {}) }))
       .find((c) => c?.includes(" · "));
-  /** An output plays for at most 4.5 s, a beat in: long enough to hear, short enough to keep the film moving. */
-  const OUT = 4.5;
+  /** One brief sample supports the product footage without taking over the film. */
+  const OUT = 3;
   const outputBeats = (seconds: number) => Math.min(12, Math.max(4, Math.ceil((Math.min(seconds, OUT) + beat + 0.3) / beat)));
   let last: Primitive["type"] | undefined;
   let used = 0;
   let labels = 0;
   const count = Math.min(room, shots.length);
-  for (const shot of shots.slice(count)) dropped.push({ beatId: shot.id, ...(titleOf(shot) ? { title: Object.values(titleOf(shot)!)[0] } : {}), reason: "no room: the film is at its length" });
+  // Reserve one proof per flow before spending the remaining room on alternate shots.
+  const firstByFlow = shots.filter((shot, i) => shots.findIndex((s) => s.flowId === shot.flowId) === i);
+  const picked = new Set([...new Set([...firstByFlow, ...shots])].slice(0, count));
+  const chosen = shots.filter((shot) => picked.has(shot));
+  for (const shot of shots.filter((shot) => !picked.has(shot))) dropped.push({ beatId: shot.id, ...(titleOf(shot) ? { title: Object.values(titleOf(shot)!)[0] } : {}), reason: "no room: the film is at its length" });
   const slug = (id: string, suffix: string) => `${id.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${suffix}`.replace(/^[^a-z]+/, "b");
-  shots.slice(0, count).forEach((shot, index) => {
+  chosen.forEach((shot, index) => {
     const position = storyboard.beats.indexOf(shot);
     const before = storyboard.beats[position - 1];
     const title = titleOf(shot) ?? (before && before.flowId === undefined && before.role !== "hook" ? titleOf(before) : undefined);
@@ -425,15 +431,22 @@ export function ledPlan(o: LedInput): LedPlan {
     const titled = module.headline && !module.labelBeats ? title : undefined;
     const events = timeline.events.filter((e) => e.flowId === shot.flowId && e.t >= shot.in! && e.t <= shot.out! + 0.5);
     const tilt = cycle(look.tilts, index) === "strong" ? "strong" : "soft";
-    const ofShot: Shot = { flowId: shot.flowId!, in: shot.in!, out: shot.out!, events };
+    const focus = events.filter((e) => e.stepId === shot.motion.focusStepId);
+    const action = focus.find((e) => e.kind !== "settled");
+    const cause = action?.kind === "wait" ? events.filter((e) => e.kind === "click" && e.t <= action.t).at(-1) : action;
+    const payoff = focus.filter((e) => e.kind === "settled").at(-1)?.t;
+    const sourceIn = cause ? Math.max(shot.in!, cause.t - 0.8) : shot.in!;
+    const ofShot: Shot = { flowId: shot.flowId!, in: sourceIn, out: shot.out!, events:events.filter((e)=>e.t>=sourceIn) };
+    const measured = o.content?.[shot.id];
+    const content = measured && measured.t >= sourceIn ? {...measured,...(measured.board && measured.board.t < sourceIn ? {board:undefined} : {})} : undefined;
     const seconds = proofSeconds + (label ? 0 : labelSeconds);
     // A pill and a mockup are each a one-off: once one has played, later shots use the other moves.
     const prefer = (o.prefer ?? []).filter((k) => !((k === "pill" || k === "mockup") && once.has(k)));
     const call = o.shots?.[shot.id];
-    const options = ranked(optionsFor(ofShot, timeline, tilt, beat, o.content?.[shot.id], o.motion?.cursor === "hand", prefer, { ...(o.steps ? { steps: o.steps } : {}), ...(call ? { call } : {}), ...(look.reveal ? { reveal: cycle(look.reveal, index) } : {}) }), prefer, o.avoid);
+    const options = ranked(optionsFor(ofShot, timeline, tilt, beat, content, o.motion?.cursor === "hand", prefer, { ...(o.steps ? { steps: o.steps } : {}), ...(call ? { call } : {}), ...(payoff === undefined ? {} : {payoff}), ...(look.reveal ? { reveal: cycle(look.reveal, index) } : {}) }), prefer, o.avoid);
     // A one-take skeleton glides over each shot, unless art direction featured a designed move this shot can make.
     const designed = options[0] && prefer.includes(options[0].kind) && ["pill", "mockup", "build", "prompt"].includes(options[0].kind);
-    const glide = module.camera === "path" && !designed ? glideFor(ofShot, timeline, tilt, beat, seconds, o.content?.[shot.id]) : undefined;
+    const glide = module.camera === "path" && !designed ? glideFor(ofShot, timeline, tilt, beat, seconds, content) : undefined;
     if (!options.length && !glide) {
       dropped.push({ beatId: shot.id, ...(title ? { title: Object.values(title)[0] } : {}), reason: "too little on screen to show" });
       return;
@@ -469,10 +482,10 @@ export function ledPlan(o: LedInput): LedPlan {
     // A pill lasts as long as its typing, the press and a beat of the answer coming: no long spinner.
     const own = first.type === "pill" ? Math.min(seconds, Math.max(4 * beat, Math.ceil((0.6 + [...first.text].length / 16 + (first.press ? 1.9 : 1.2)) / beat) * beat)) : seconds;
     segments.push({ kind: "primitive", id: slug(shot.id, "proof"), beatId: shot.id, primitive: first, seconds: r2(own), transitionIn: "cut" });
+    const sourceAt = (p: Primitive) => "in" in p ? p.in : "at" in p ? p.at : undefined;
     // A second angle on the same shot: another kind of move, or the same kind on another region.
     if (module.proofsPerShot > 1 && option) {
       const frameOf = (p: Primitive) => ("frame" in p ? p.frame : undefined);
-      const sourceAt = (p: Primitive) => "in" in p ? p.in : "at" in p ? p.at : undefined;
       const firstAt = sourceAt(first);
       const second = options.find((c) => {
         const candidate = c.make(proofSeconds);
@@ -487,9 +500,13 @@ export function ledPlan(o: LedInput): LedPlan {
       }
     }
     // The product's own output, right after the shot that made it: played a beat in, for as long as it lasts.
-    const made = outputs.findIndex((x) => x.flowId === shot.flowId && x.t >= shot.in! - 0.5 && x.t <= shot.out! + 3);
+    const proofAt = sourceAt(first) ?? shot.in!;
+    const matching = outputs.filter((x) => x.flowId === shot.flowId && x.t >= shot.in! - 0.5 && x.t <= shot.out! + 3)
+      .sort((a,b) => Math.abs(a.t-proofAt)-Math.abs(b.t-proofAt))[0];
+    const made = outputUsed || !matching ? -1 : outputs.indexOf(matching);
     if (made >= 0) {
       const out = outputs.splice(made, 1)[0]!;
+      outputUsed = true;
       // Over it, the director's headline or the language it speaks; as its disc, one of the brand's own objects.
       const said = first.type === "pill" ? first.chips?.find((c) => c.includes(" · ")) : undefined;
       // An output-led skeleton gives the film's line its own beat first ("Listen."); the output then wears its language.
@@ -514,9 +531,6 @@ export function ledPlan(o: LedInput): LedPlan {
       transitionIn: "cut",
     });
   }
-  // An output whose shot isn't in the film still plays, before the end.
-  for (const out of outputs.slice(0, 1))
-    segments.push({ kind: "primitive", id: "output", primitive: { type: "output", file: out.file, from: 0, seconds: r2(Math.min(out.seconds, OUT)), peaks: out.peaks, ...(languageOfFlow(out.flowId) ? { title: languageOfFlow(out.flowId)! } : {}), ...(disc ? { disc } : {}) }, seconds: r2(outputBeats(out.seconds) * beat), transitionIn: "cut" });
   // Other companies' logos around the brand's, before the end card. The caller passes them only with consent.
   const cloud = o.assets?.cloud ?? [];
   if (wants("orbit") && cloud.length >= 4)

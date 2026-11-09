@@ -59,7 +59,10 @@ export function run(opts: {
       pending += chunk;
       const lines = pending.split("\n");
       pending = lines.pop()!;
-      for (const line of lines) if (line.trim()) opts.onLine(line);
+      for (const line of lines) if (line.trim()) {
+        try { opts.onLine(line); }
+        catch (error) { kill(error instanceof LlmError ? error : new LlmError("llm.failed", "CLI progress callback failed")); break; }
+      }
     });
     child.stderr.setEncoding("utf8");
     child.stderr.on("data", (chunk: string) => {
@@ -77,7 +80,10 @@ export function run(opts: {
     child.on("close", (code) => {
       clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
-      if (opts.onLine && pending.trim()) opts.onLine(pending);
+      if (opts.onLine && pending.trim() && !stopped) {
+        try { opts.onLine(pending); }
+        catch (error) { stopped = error instanceof LlmError ? error : new LlmError("llm.failed", "CLI progress callback failed"); }
+      }
       if (stopped) reject(stopped);
       else resolve({ code, stdout, stderr });
     });

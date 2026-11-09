@@ -17,11 +17,11 @@ import type { StageContext } from "../context";
 afterEach(() => vi.unstubAllEnvs());
 
 describe("worker exploration budget", () => {
-  it("defaults to broader exploration without changing JobConfig", () => {
+  it("defaults to economical exploration without changing JobConfig", () => {
     expect(explorationBudgetFromEnv({})).toEqual({
-      maxFlows: 6,
+      maxFlows: 3,
       maxSections: 12,
-      maxScouts: 3,
+      maxScouts: 1,
     });
   });
   it("caps integers and falls back for malformed environment values", () => {
@@ -38,14 +38,14 @@ describe("worker exploration budget", () => {
         AGENTCAST_EXPLORE_MAX_SECTIONS: "-1",
         AGENTCAST_EXPLORE_MAX_SCOUTS: "NaN",
       }),
-    ).toEqual({ maxFlows: 6, maxSections: 12, maxScouts: 3 });
+    ).toEqual({ maxFlows: 3, maxSections: 12, maxScouts: 1 });
     expect(
       explorationBudgetFromEnv({
         AGENTCAST_EXPLORE_MAX_FLOWS: " 4 ",
         AGENTCAST_EXPLORE_MAX_SECTIONS: "9007199254740999999999",
         AGENTCAST_EXPLORE_MAX_SCOUTS: "",
       }),
-    ).toEqual({ maxFlows: 4, maxSections: 12, maxScouts: 3 });
+    ).toEqual({ maxFlows: 4, maxSections: 12, maxScouts: 1 });
   });
   it("maps worker environment into ExploreOptions using injected browser dependencies", async () => {
     vi.stubEnv("AGENTCAST_EXPLORE_MAX_FLOWS", "9");

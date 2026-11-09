@@ -1,4 +1,5 @@
 import { watchOutputs, type OutputOptions } from "./output.ts";
+import { setTimeout as delay } from "node:timers/promises";
 import { access, link, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import {
@@ -461,6 +462,9 @@ export async function recordFlow(
                   tracker.dispose();
                 }
               }
+              // Keep the verified final result on film. The last condition can
+              // otherwise resolve after the final encoded frame, leaving no payoff.
+              await delay(1200, undefined, { signal });
             } finally {
               await stopOutputs?.();
             }

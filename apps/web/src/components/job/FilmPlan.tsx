@@ -1,6 +1,6 @@
 "use client";
 
-import { ArtDirection, BeatSheet, jobPaths } from "@agentcast/shared";
+import { ArtDirection, BeatSheet, LlmUsage, jobPaths } from "@agentcast/shared";
 import { useArtifact } from "@/lib/useArtifact";
 
 // The film's plan at script review (PRD §9.7.7–9.7.8): the design art direction chose, with its reasons, and the
@@ -40,11 +40,13 @@ const WORLD: Record<string, string> = { plain: "plain", bloom: "a bloom of the b
 export default function FilmPlan({ jobId, versions }: { jobId: string; versions: Record<string, number> }) {
   const art = useArtifact(jobId, jobPaths.artDirection, ArtDirection, versions[jobPaths.artDirection]);
   const sheet = useArtifact(jobId, jobPaths.beatSheet, BeatSheet, versions[jobPaths.beatSheet]);
-  if (!art.data && !sheet.data) return null;
+  const usage = useArtifact(jobId, jobPaths.llmUsage, LlmUsage, versions[jobPaths.llmUsage]);
+  if (!art.data && !sheet.data && !usage.data) return null;
   const a = art.data;
   const s = sheet.data;
   return (
     <section className="sb" aria-label="The film's plan">
+      {usage.data && <p className="rv-meta">Model input: {usage.data.input.toLocaleString()} tokens ({usage.data.cached.toLocaleString()} cached), of a {usage.data.limit.toLocaleString()} token budget. Reported CLI usage; subscription usage percentages are not available.</p>}
       <ol className="sb-list">
         {a && (
           <li className="sb-beat">

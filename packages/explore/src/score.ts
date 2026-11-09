@@ -261,6 +261,8 @@ export function selectFlows(
     const left = pool.filter(
       (p) =>
         p.eligible &&
+        (p.j.valueAlignment >= 2 || (o.hasFocus && (p.j.focusMatch ?? 0) >= 3)) &&
+        p.j.visiblePayoff >= 2 &&
         !picked.includes(p) &&
         !passed.has(p) &&
         distinctOf(p) > 0.2,

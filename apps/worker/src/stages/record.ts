@@ -14,6 +14,7 @@ import { promisify } from "node:util";
 import {
   FlowsFile,
   ProductOutputs,
+  ProductionReview,
   FlowAudioFiles,
   Timeline,
   RecordingDiagnostics,
@@ -257,6 +258,13 @@ export function makeRecord(
       const joined = joinTimelines(ctx.jobId, recorded);
       await ctx.write(jobPaths.timeline("desktop"), Timeline, joined);
       await keepOutputs(ctx, joined);
+      const missing = approved.filter((f) => !recorded.some((r) => r.flowId === f.id)).map((f) => f.id);
+      const limited = missing.length > 0 || (ctx.config.mode !== "tutorial" && recorded.length < 2);
+      await ctx.write(jobPaths.productionReview, ProductionReview, {
+        schemaVersion: 1, selected: approved.map((f) => f.id), recorded: recorded.map((r) => r.flowId), missing,
+        seconds: joined.duration, limited,
+        message: limited ? `${recorded.length} of ${approved.length} selected flows recorded. This supports a shorter focused demo, not a broad product launch. Review the reduced scope before editing.` : `${recorded.length} selected flows recorded successfully.`,
+      });
       // recordFlow saved the locators and checks it learned straight to the replay plan.
       ctx.artifact(jobPaths.replayPlan);
       ctx.progress(

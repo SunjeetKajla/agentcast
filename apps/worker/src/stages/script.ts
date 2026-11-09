@@ -8,6 +8,7 @@ import {
   BrandKit,
   LayerList,
   ProductOutputs,
+  ProductionReview,
   CreativeBrief,
   ProductBrief,
   FlowsFile,
@@ -50,6 +51,11 @@ export const script: StageFn = async (ctx) => {
     ctx.read(jobPaths.flows, FlowsFile),
     ctx.read(jobPaths.timeline("desktop"), Timeline),
   ]);
+  const review = await ctx.read(jobPaths.productionReview, ProductionReview).catch((e) => {
+    if (e.cause?.code === "ENOENT") return undefined;
+    throw e;
+  });
+  if (review?.limited && ctx.config.autopilot) throw new Error(review.message + " Turn off autopilot and explicitly review the shorter film, or add another replayable flow.");
   const approved = file.flows.filter(
     (flow) =>
       flow.selected &&
@@ -64,6 +70,11 @@ export const script: StageFn = async (ctx) => {
       `Omitting ${missing.length} approved flow(s) that did not record; narration will describe only completed footage.`,
       "warn",
     );
+  if (review?.limited) {
+    creative.targetSeconds = Math.min(creative.targetSeconds, 30);
+    creative.mustShow = approved.map((flow) => flow.title);
+    creative.avoid = [...creative.avoid, "Do not imply broad site coverage; use only the recorded product outcomes."];
+  }
   const spans = candidateSpans(
     approved.map((flow) => ({ flowId: flow.id, title: flow.title, timeline })),
   );

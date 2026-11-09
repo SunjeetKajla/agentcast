@@ -43,7 +43,7 @@ describe.runIf(enabled)("Browser Harness with dedicated Chrome", () => {
           });
           return (await r.json()) as any;
         };
-        let observed = await call("observe");
+        let observed = await call("observe", { screenshot: true });
         expect(observed.content.some((c: any) => c.type === "image")).toBe(
           true,
         );

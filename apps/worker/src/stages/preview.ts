@@ -5,6 +5,7 @@ import {
   BrandKit,
   Edl,
   ProductBrief,
+  PreviewQuality,
   Script,
   Storyboard,
   Timeline,
@@ -190,9 +191,21 @@ export const preview: StageFn = async (ctx) => {
     `Preview: ${result.frames} frames in ${result.seconds.toFixed(1)} s.`,
   );
   // The reference-look numbers (PRD FR-88), so an edit that stands still or plays quiet shows here.
-  const m = await measureVideo(ctx.path(jobPaths.preview), ctx.signal).catch(() => undefined);
+  const m = await measureVideo(ctx.path(jobPaths.preview), ctx.signal).catch(() => { ctx.signal.throwIfAborted(); return undefined; });
+  await checkPreview(ctx, m);
+};
+
+/** Delivery checks persist evidence even when autopilot must stop. */
+export async function checkPreview(ctx: StageContext, m: Awaited<ReturnType<typeof measureVideo>> | undefined) {
+  if (!m) throw new Error("The preview quality measurement failed; final delivery requires a checked preview.");
   if (m) {
     const line = `still ${(m.stillShareExEnd * 100).toFixed(0)}% (target ≤ 10%, end card excluded), ${m.lufs ?? "no"} LUFS`;
-    ctx.log(`Reference check: ${line}.`, m.stillShareExEnd > 0.1 || (m.lufs !== undefined && Math.abs(m.lufs + 14) > 1.5) ? "warn" : "info");
+    const reasons = [
+      ...(musicLed(ctx.config) && m.stillShareExEnd > 0.1 ? [`Still time is ${Math.round(m.stillShareExEnd * 100)}%; target is at most 10%.`] : []),
+      ...(m.lufs === undefined || Math.abs(m.lufs + 14) > 1.5 ? ["Audio loudness is outside the delivery target."] : []),
+    ];
+    await ctx.write(jobPaths.previewQuality, PreviewQuality, {schemaVersion:1,passed:!reasons.length,stillShare:m.stillShareExEnd,reasons});
+    ctx.log(`Reference check: ${line}.`, reasons.length ? "warn" : "info");
+    if (reasons.length && ctx.config.autopilot) throw new Error(`Preview needs revision before automatic rendering: ${reasons.join(" ")}`);
   }
-};
+}

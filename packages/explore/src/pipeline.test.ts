@@ -118,7 +118,23 @@ afterEach(async () => {
 });
 
 describe("exploration orchestration (ported worker regressions)", () => {
+  it("supplements a narrow scout from observed interactive entrances without another model scout", async () => {
+    vi.mocked(options.browser.inspect).mockImplementation(async (requested)=>({facts:{url:requested,title:"Product",height:1000,viewport:900,tabs:[],links:[{href:"/playground",text:"Playground",inNav:true},{href:"/templates",text:"Templates",inNav:true},{href:"/contact-us",text:"Contact sales",inNav:true},{href:"https://evil.example/demo",text:"External demo",inNav:true}]}}));
+    vi.mocked(options.agent.run).mockResolvedValue(complete("scout-id",{entry_url:url,access:"public",reason:"Public",blockers:[],candidates:[candidate("Preview product")]}));
+    const plan = await discoverProduct(options);
+    expect(plan.candidates.map((c)=>new URL(c.start_url).pathname)).toEqual(["/","/playground","/templates"]);
+    expect(plan.candidates.every((c)=>!c.performed && c.steps.length===0)).toBe(true);
+    expect(options.agent.run).toHaveBeenCalledTimes(1);
+  });
+  it("does not stop after two short showcases before trying the remaining product candidate", async () => {
+    await options.io.write("explore/plan.json",ExplorationPlan,{schemaVersion:2,entryUrl:url,access:"public",reason:"",blockers:[],candidates:[candidate("One"),candidate("Two"),candidate("Three")]});
+    vi.mocked(options.agent.run).mockImplementation(async(task)=>complete(task.id,report(task.id)));
+    const flows = await executeFlows(options);
+    expect(flows.filter((f)=>f.source==="agent")).toHaveLength(3);
+    expect(options.agent.run).toHaveBeenCalledTimes(3);
+  });
   it("actually scouts additional unvisited sections and explores six candidates while selecting at most four", async () => {
+    options.budget = { maxFlows: 6, maxScouts: 3 };
     const areas = [
       "mac",
       "ipad",
@@ -257,6 +273,7 @@ describe("exploration orchestration (ported worker regressions)", () => {
   });
 
   it("continues to another section after an interrupted scout without retrying that task", async () => {
+    options.budget = { maxScouts: 3, maxFlows: 6 };
     vi.mocked(options.browser.inspect).mockImplementation(
       async (requested) => ({
         facts: {
@@ -464,7 +481,7 @@ describe("exploration orchestration (ported worker regressions)", () => {
     ).toEqual(["Preview components"]);
     expect(options.agent.run).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
-        maxSteps: 18,
+        maxSteps: 12,
         request: expect.objectContaining({ url }),
       }),
     );
