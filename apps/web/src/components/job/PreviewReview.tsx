@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { PreviewQuality, jobPaths, variantMatrix, type GateDecision, type Job } from "@agentcast/shared";
+import { PreviewQuality, QualityReport, jobPaths, variantMatrix, type GateDecision, type Job } from "@agentcast/shared";
 import { useArtifact } from "@/lib/useArtifact";
 import VideoPlayer from "@/components/VideoPlayer";
 import { fileUrl } from "@/lib/api";
@@ -16,21 +16,24 @@ export default function PreviewReview({
   job,
   version,
   qualityVersion,
+  deliveryVersion,
   onDecide,
 }: {
   job: Job;
   version: number | undefined;
   qualityVersion?: number;
+  deliveryVersion?: number;
   onDecide: (decision: GateDecision<"gate-preview">) => Promise<unknown>;
 }) {
   const [revise, setRevise] = useState("");
-  const quality = useArtifact(job.id, jobPaths.previewQuality, PreviewQuality, qualityVersion);
+  const delivery = useArtifact(job.id, jobPaths.previewQuality, PreviewQuality, deliveryVersion);
   const [acceptQuality, setAcceptQuality] = useState(false);
   const [sending, setSending] = useState<"approve" | "revise">();
   const [problem, setProblem] = useState<string>();
   const root = useRef<HTMLElement>(null);
   const first = variantMatrix(job.config.variants)[0];
   const rounds = job.stages.direct.attempts;
+  const quality = useArtifact(job.id, jobPaths.quality, QualityReport, qualityVersion);
 
   useGSAP(
     () => {
@@ -64,11 +67,15 @@ export default function PreviewReview({
         />
       </div>
       <div data-preview-part className="pvw-side">
-        {quality.data && !quality.data.passed && <div role="alert"><p>Preview needs revision: {quality.data.reasons.join(" ")}</p><label><input type="checkbox" checked={acceptQuality} onChange={(e) => setAcceptQuality(e.target.checked)} /> Render this preview despite these checks.</label></div>}
+        {delivery.data && !delivery.data.passed && <div role="alert"><p>Preview needs revision: {delivery.data.reasons.join(" ")}</p><label><input type="checkbox" checked={acceptQuality} onChange={(e) => setAcceptQuality(e.target.checked)} /> Render this preview despite these checks.</label></div>}
         <p className="pvw-what">
           A quick 540p cut{first ? ` of the ${first.aspect === "16x9" ? "16:9" : "9:16"} ${first.lang === "hi" ? "Hindi" : "English"} version` : ""}.
           {rounds > 1 ? ` Revision ${rounds - 1}.` : ""}
         </p>
+        {quality.data && <div className="pvw-what" aria-label="Preview checks">
+          <p>{quality.data.passed ? "Preview checks passed." : "Preview checks need attention."}</p>
+          {quality.data.issues.length > 0 && <ul>{quality.data.issues.map((issue, i) => <li key={`${issue.code}-${i}`}>{issue.message}</li>)}</ul>}
+        </div>}
         <label htmlFor="revise" className="pvw-label">Want something changed?</label>
         <textarea
           id="revise"
@@ -86,7 +93,7 @@ export default function PreviewReview({
           <button type="button" className="ab ab-f2" onClick={() => send({ action: "revise", revise: revise.trim() })} disabled={Boolean(sending) || !revise.trim()}>
             {sending === "revise" ? "Sending…" : "Send to the director"}
           </button>
-          <button type="button" className="ab ab-f" onClick={() => send({ action: "approve" })} disabled={Boolean(sending) || Boolean(quality.data && !quality.data.passed && !acceptQuality)}>
+          <button type="button" className="ab ab-f" onClick={() => send({ action: "approve" })} disabled={Boolean(sending) || quality.data?.passed === false || Boolean(delivery.data && !delivery.data.passed && !acceptQuality)}>
             {sending === "approve" ? "Approving…" : "Approve and render"} <span className="arr" aria-hidden="true">→</span>
           </button>
         </div>

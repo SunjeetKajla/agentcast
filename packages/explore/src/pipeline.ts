@@ -1,4 +1,5 @@
 import {
+  FilmIntent,
   FlowsFile,
   ReplayPlan,
   jobPaths,
@@ -23,6 +24,7 @@ import { ExplorationPlan, RehearsalFile } from "./artifacts";
 import { offSite, productEntry } from "./access";
 import { toFlow, DESTRUCTIVE } from "./normalize";
 import { judgeFlows, selectFlows, type JudgeScores } from "./score";
+import { acquireCandidates } from "./acquire";
 import { tourFlows } from "./tour";
 import { requestHash, runTask } from "./task";
 import type {
@@ -55,6 +57,7 @@ export type ExploreOptions = {
   llm: Llm;
   browser: BrowserAdapter;
   product: ProductBrief;
+  filmIntent?: FilmIntent;
   creative: CreativeBrief;
   signal?: AbortSignal;
   browserOptions?: Omit<BrowserOptions, "signal" | "authorizedUrl" | "dir">;
@@ -257,7 +260,7 @@ export async function discoverProduct(
             url: requested,
             domain: new URL(o.url).hostname,
             product: o.product.name,
-            focus: o.creative.mustShow.join("; "),
+            focus: [...o.creative.mustShow, ...(o.filmIntent?.moments.map((m) => `${m.action}; payoff: ${m.payoff}; verify: ${m.verification}`) ?? [])].join("; "),
             signedIn: !o.publicMode,
             maxCandidates: candidateLimit,
             sections,
@@ -533,7 +536,7 @@ export async function executeFlows(o: ExploreOptions): Promise<Flow[]> {
                 new URL(startUrl).hostname,
                 previous,
                 !o.publicMode,
-              ),
+              ) + "\nFinish with an actual product result. Report any output produced and the action that produced it. Navigation or a tab switch alone is not proof of a completed workflow. If the site itself is the product, demonstrate its real interactive content.",
               output_schema: FLOW_RUN_SCHEMA,
             },
             FlowRunResult,
@@ -601,6 +604,13 @@ export async function executeFlows(o: ExploreOptions): Promise<Flow[]> {
   await Promise.all(
     Array.from({ length: Math.min(2, candidates.length) }, perform),
   );
+  // Material acquisition is decided before gate 1: newly found flows are reviewed normally.
+  if (o.filmIntent) {
+    const requests = await acquireCandidates(o, [...results.values()]);
+    o.log?.(`Material planning: ${requests.reason}`);
+    plan.candidates.push(...requests.candidates);
+    await perform();
+  }
   if ([...results.values()].filter((flow) => flow.rehearsal?.ok).length < 2) {
     const tours = tourFlows(page.facts, o.product.name).slice(0, 4);
     for (const source of tours) {

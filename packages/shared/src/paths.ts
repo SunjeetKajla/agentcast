@@ -22,6 +22,7 @@ import { Script, Storyboard } from "./story.ts";
 import { Timeline } from "./timeline.ts";
 import { Voiceover } from "./voice.ts";
 import { LlmUsage, ProductionReview, PreviewQuality } from "./production.ts";
+import { FilmIntent, EvidenceFile, QualityReport, RecoveryJournal, CaptureReport, CaptureOverrides, QualityRevision, CapturePlan, StoredOutputIndex } from "./evidence.ts";
 
 // Where everything lives inside a job dir ($AGENTCAST_HOME/jobs/<id>/). Use these, don't hand-write paths.
 
@@ -41,6 +42,14 @@ export const jobPaths = {
   explorationTrace: (taskId: string) => `explore/traces/${taskId}.json`,
   browserRuntime: (taskId: string) => `explore/runtime/${taskId}.json`,
   coverage: "explore/coverage.json",
+  filmIntent: "brief/film-plan.json",
+  evidence: "record/evidence.json",
+  quality: "quality/report.json",
+  recovery: "recovery/attempts.json",
+  captureReport: "record/capture-report.json",
+  captureOverrides: "record/overrides.json",
+  capturePlan: "record/plan.json",
+  qualityRevision: "quality/revision.json",
   recording: (ff: FormFactor) => `record/${ff}/recording.mp4`,
   timeline: (ff: FormFactor) => `record/${ff}/timeline.json`,
   recordingDiagnostics: (ff: FormFactor) => `record/${ff}/diagnostics.json`,
@@ -65,6 +74,14 @@ export const ARTIFACTS: { pattern: RegExp; schema: z.ZodType }[] = [
   { pattern: /^llm\/usage\.json$/, schema: LlmUsage },
   { pattern: /^record\/review\.json$/, schema: ProductionReview },
   { pattern: /^out\/quality\.json$/, schema: PreviewQuality },
+  { pattern: /^brief\/film-plan\.json$/, schema: FilmIntent },
+  { pattern: /^record\/evidence\.json$/, schema: EvidenceFile },
+  { pattern: /^quality\/report\.json$/, schema: QualityReport },
+  { pattern: /^recovery\/attempts\.json$/, schema: RecoveryJournal },
+  { pattern: /^record\/capture-report\.json$/, schema: CaptureReport },
+  { pattern: /^record\/overrides\.json$/, schema: CaptureOverrides },
+  { pattern: /^record\/plan\.json$/, schema: CapturePlan },
+  { pattern: /^quality\/revision\.json$/, schema: QualityRevision },
   { pattern: /^state\.json$/, schema: Job },
   { pattern: /^brief\/product-brief\.json$/, schema: ProductBrief },
   { pattern: /^brief\/creative\.json$/, schema: CreativeBrief },
@@ -86,7 +103,7 @@ export const ARTIFACTS: { pattern: RegExp; schema: z.ZodType }[] = [
   { pattern: /^record\/(desktop|mobile)\/diagnostics\.json$/, schema: RecordingDiagnostics },
   { pattern: /^record\/replay-plan\.json$/, schema: ReplayPlan },
   { pattern: /^record\/outputs\.json$/, schema: ProductOutputs },
-  { pattern: /^record\/output\/[a-z0-9_-]+\.json$/i, schema: FlowAudioFiles },
+  { pattern: /^record\/output\/[a-zA-Z0-9_.-]+\.json$/, schema: StoredOutputIndex },
   { pattern: /^record\/changes\.json$/, schema: ChangeReport },
   { pattern: /^script\/storyboard\.json$/, schema: Storyboard },
   { pattern: /^script\/script\.[a-z-]+\.json$/, schema: Script },

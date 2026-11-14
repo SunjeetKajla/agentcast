@@ -18,7 +18,7 @@ import {
   it,
   vi,
 } from "vitest";
-import { FlowAudioFiles, ReplayPlan, Timeline, type Flow, type Step } from "@agentcast/shared";
+import { OutputIndex, ReplayPlan, Timeline, type Flow, type Step } from "@agentcast/shared";
 import { readArtifact, writeArtifact } from "@agentcast/shared/node";
 import { runMediaCommand } from "../encode.ts";
 import { createActuator } from "./act.ts";
@@ -74,12 +74,14 @@ describe.skipIf(!available)("flow behavior in Chromium", () => {
     const data = (await readFile(wav)).toString("base64");
     await page.setContent(`<audio preload="auto" src="data:audio/wav;base64,${data}"></audio><button onclick="document.querySelector('audio').play()">Play</button>`);
     await page.locator("audio").evaluate((el: HTMLAudioElement) => el.readyState >= 2 ? undefined : new Promise<void>((resolve) => el.addEventListener("loadeddata", () => resolve(), { once: true })));
-    const stop = await watchOutputs(page, { dir: directory, flowId: "sample", now: () => 2000 });
-    expect(await readArtifact(join(directory, "sample.json"), FlowAudioFiles)).toEqual([]);
+    const watcher = await watchOutputs(page, { dir: directory, flowId: "sample", now: () => 2000 });
+    expect((await readArtifact(join(directory, "sample.json"), OutputIndex)).outputs).toEqual([]);
+    watcher.beginAction("play");
     await page.getByRole("button", { name: "Play" }).click();
-    await expect.poll(async () => (await readArtifact(join(directory, "sample.json"), FlowAudioFiles)).length).toBe(1);
-    await stop();
-    const [audio] = await readArtifact(join(directory, "sample.json"), FlowAudioFiles);
+    await expect.poll(async () => (await readArtifact(join(directory, "sample.json"), OutputIndex)).outputs.length).toBe(1);
+    watcher.endAction();
+    await watcher.stop();
+    const [audio] = (await readArtifact(join(directory, "sample.json"), OutputIndex)).outputs;
     expect(audio).toMatchObject({ t: 2, type: "audio/wav" });
     expect((await readFile(join(directory, audio!.file))).subarray(0, 4).toString()).toBe("RIFF");
   });
@@ -100,7 +102,9 @@ describe.skipIf(!available)("flow behavior in Chromium", () => {
       now: () => performance.now() - started,
       timeoutMs: 1500,
     });
-    expect(report.reason).toBe("dom-stable");
+    // Either quiet rule may land first (no requests: network-quiet at 500 ms, DOM-quiet ~300 ms after
+    // the 180 ms change is seen); both mean settled. Only a timeout would be wrong.
+    expect(["dom-stable", "network-idle"]).toContain(report.reason);
     expect(report.elapsedMs).toBeGreaterThanOrEqual(430);
     expect(report.elapsedMs).toBeLessThan(1400);
     expect(report.motion.length).toBeGreaterThan(0);

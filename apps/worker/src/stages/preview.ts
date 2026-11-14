@@ -27,6 +27,7 @@ import {
   type SfxKind,
   type VideoInput,
 } from "@agentcast/video";
+import { reviewPreview } from "../preview-quality.ts";
 import { agentcastHome } from "../env.ts";
 import type { StageContext } from "../context.ts";
 import type { StageFn } from "./types.ts";
@@ -192,6 +193,7 @@ export const preview: StageFn = async (ctx) => {
   );
   // The reference-look numbers (PRD FR-88), so an edit that stands still or plays quiet shows here.
   const m = await measureVideo(ctx.path(jobPaths.preview), ctx.signal).catch(() => { ctx.signal.throwIfAborted(); return undefined; });
+  await reviewPreview(ctx, input, m);
   await checkPreview(ctx, m);
 };
 

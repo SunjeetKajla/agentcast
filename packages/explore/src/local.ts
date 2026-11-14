@@ -504,6 +504,7 @@ export function localBrowserAdapter(
         return await withPage(flow.startUrl, options, async (page) => {
           const started = Date.now();
           const dropped: string[] = [];
+          let healed = false;
           for (const step of flow.steps) {
             currentStep = step.id;
             options.signal?.throwIfAborted();
@@ -523,6 +524,20 @@ export function localBrowserAdapter(
                 step,
               );
             if (optional && !target) continue;
+            if (!target && step.target && options.healing && !healed) {
+              healed = true;
+              const resolved = await import("@agentcast/recorder").then((recorder) => recorder.resolveTarget(page, step, {
+                signal: options.signal ?? new AbortController().signal,
+                timeoutMs: 2000, heal: true, llm: options.healing!.llm,
+                onLlmEvent: options.healing!.onEvent, secretValues: [],
+              })).catch(() => undefined);
+              options.signal?.throwIfAborted();
+              if (resolved?.entry) {
+                const recorder = await import("@agentcast/recorder");
+                const spec = recorder.parseLocator(resolved.entry.locator);
+                if (spec) target = { locator: resolved.locator, spec, strategy: resolved.entry.strategy };
+              }
+            }
             if (
               ["click", "type", "select", "hover"].includes(step.action) &&
               !target
@@ -537,6 +552,8 @@ export function localBrowserAdapter(
                 locator: serializeLocator(target.spec),
                 lastOk: new Date().toISOString(),
               };
+            if (target && step.action !== "scroll")
+              await reveal(page, target.locator, options.signal);
             // A click with no stated outcome must change the page, as the recorder will demand.
             const shape =
               step.action === "click" && !step.expect?.length
@@ -732,6 +749,19 @@ async function resolveSemantic(
     if (error instanceof LocatorResolutionError) return undefined;
     throw error;
   }
+}
+
+/**
+ * Bring an off-screen target into view and let it settle before acting. Sections that hydrate when
+ * they scroll into view drop a click that arrives with the scroll (Sarvam's demo tabs), and the
+ * scroll alone would otherwise count as the click's change.
+ */
+async function reveal(page: Page, locator: Locator, signal?: AbortSignal) {
+  const box = await locator.boundingBox({ timeout: 1000 }).catch(() => null);
+  const size = page.viewportSize();
+  if (!box || !size || (box.y >= 0 && box.y + box.height <= size.height)) return;
+  await locator.scrollIntoViewIfNeeded({ timeout: 1500 }).catch(() => {});
+  await delay(600, undefined, { signal });
 }
 
 /** Popup dismissal can be absent in another fresh visit; it is not the product's payoff. */
