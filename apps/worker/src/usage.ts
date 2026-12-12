@@ -7,6 +7,26 @@ const ledgers = new Map<
   string,
   Promise<{ data: LlmUsage; writes: Promise<unknown> }>
 >();
+const DEFAULT_BUDGET = 1_200_000;
+/**
+ * Browser agents share the job's budget: they are the open-ended spend. The judge and the script
+ * are never stopped, or finished footage would be stranded. The director has its own limit per
+ * pass, below, so a revision someone asks for always gets a fresh allowance.
+ */
+const EXPLORING = new Set(["discover", "flow-runs"]);
+/** A first pass and one follow-up (each resumed call replays the session), so one edit can't outspend the job. Each revision gets its own. */
+const DEFAULT_DIRECTOR_BUDGET = 1_100_000;
+const directorBudget = () => {
+  const value = Number(process.env.AGENTCAST_LLM_DIRECTOR_BUDGET || DEFAULT_DIRECTOR_BUDGET);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_DIRECTOR_BUDGET;
+};
+const directorStop = () =>
+  new LlmError("llm.budget", "This edit reached its director token budget. Keeping the last checked edit.");
+const explored = (usage: LlmUsage) =>
+  usage.calls
+    .filter((c) => c.kind === "agent" && EXPLORING.has(c.stage))
+    .reduce((sum, c) => sum + c.input, 0);
+
 /** Share one ledger across stages and simultaneous calls; reload from disk after worker restart. */
 export function meteredLlm(
   llm: Llm,
@@ -15,15 +35,16 @@ export function meteredLlm(
   notify: () => void,
 ): Llm {
   const file = join(dir, jobPaths.llmUsage);
+  let directorSpent = 0;
   const ledgerFor = () => {
     if (!ledgers.has(dir))
       ledgers.set(
         dir,
         (async () => {
           const value = Number(
-            process.env.AGENTCAST_LLM_INPUT_BUDGET || 1_000_000,
+            process.env.AGENTCAST_LLM_INPUT_BUDGET || DEFAULT_BUDGET,
           );
-          const limit = Number.isFinite(value) && value > 0 ? value : 1_000_000;
+          const limit = Number.isFinite(value) && value > 0 ? value : DEFAULT_BUDGET;
           const data = await readArtifact(file, LlmUsage).catch((error) => {
             if (error.cause?.code !== "ENOENT") throw error;
             return LlmUsage.parse({
@@ -46,11 +67,13 @@ export function meteredLlm(
     call: (metered: T) => Promise<R>,
   ): Promise<R> => {
     const ledger = await ledgerFor();
-    if (ledger.data.input >= ledger.data.limit)
+    const browsing = kind === "agent" && EXPLORING.has(stage);
+    if (browsing && explored(ledger.data) >= ledger.data.limit)
       throw new LlmError(
         "llm.budget",
-        "This job reached its input-token budget. Review the saved footage before starting more model work.",
+        "This job reached its exploration token budget. Continuing with the flows already found.",
       );
+    if (stage === "direct" && directorSpent >= directorBudget()) throw directorStop();
     const started = performance.now(),
       total = { input: 0, cached: 0, output: 0 };
     let status: "done" | "failed" = "failed";
@@ -60,6 +83,11 @@ export function meteredLlm(
         ledger.data[key] += u[key];
       }
       task.onUsage?.(u);
+      if (stage === "direct") {
+        directorSpent += u.input;
+        // Thrown inside the CLI's output handler, which ends the run.
+        if (directorSpent >= directorBudget()) throw directorStop();
+      }
       // Both CLIs may report only after completing a turn. Preserve the result
       // already paid for; the next invocation is rejected by the check above.
     };
