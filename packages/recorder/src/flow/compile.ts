@@ -358,7 +358,11 @@ export async function recordFlow(
                   );
                   const outcome = await verifyOutcome(page, step, before, {
                     signal,
-                    timeoutMs: options.outcomeTimeoutMs,
+                    timeoutMs:
+                      options.outcomeTimeoutMs ??
+                      (step.expect?.length || previous?.learnedExpect?.length
+                        ? 15_000
+                        : 5000),
                     secretValues: secrets,
                     locator: target?.locator,
                     selectedValue: action.selectedValue,

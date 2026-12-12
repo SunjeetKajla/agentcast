@@ -4,18 +4,23 @@ import {
   chromium,
   type BrowserContext,
   type LaunchOptions,
+  type Page,
 } from "playwright-core";
 import {
   launchGpuBrowser,
   type GpuInfo,
   type GpuPreference,
 } from "@agentcast/recorder/gpu";
+import { UNSTRETCH_SCRIPT } from "@agentcast/recorder/unstretch";
+import { createChromiumLauncher } from "@agentcast/recorder/stealth";
 
 type PersistentOptions = NonNullable<
   Parameters<typeof chromium.launchPersistentContext>[1]
 >;
 
 export interface ExplorationChromeOptions {
+  /** The recorder's Puppeteer Extra stealth configuration, enabled by default. */
+  stealth?: boolean;
   /** Auto verifies dGPU, then iGPU, then CPU; routing and probes belong to the recorder. */
   gpu?: GpuPreference;
   launchOptions?: LaunchOptions;
@@ -36,6 +41,11 @@ export async function launchExplorationChrome(
     throw new Error("An isolated Chrome profile directory is required");
   const { signal } = options;
   signal?.throwIfAborted();
+  const launcher = createChromiumLauncher({
+    stealth: options.stealth,
+    userAgent: options.contextOptions?.userAgent,
+    isMobile: options.contextOptions?.isMobile,
+  });
   const owned = new Set<BrowserContext>();
   const closing = new WeakMap<BrowserContext, Promise<void>>();
   const close = (context: BrowserContext): Promise<void> => {
@@ -63,12 +73,13 @@ export async function launchExplorationChrome(
     const work = launchGpuBrowser(
       async (launchOptions) => {
         signal?.throwIfAborted();
-        const context = await chromium.launchPersistentContext(userDataDir, {
+        const context = await launcher.launchPersistentContext(userDataDir, {
           ...options.contextOptions,
           ...launchOptions,
           headless: options.launchOptions?.headless ?? launchOptions.headless,
         });
         owned.add(context);
+        await context.addInitScript({ content: UNSTRETCH_SCRIPT });
         context.once("close", () => {
           owned.delete(context);
           if (context === selected)
@@ -78,6 +89,22 @@ export async function launchExplorationChrome(
         if (signal?.aborted) {
           void close(context);
           signal.throwIfAborted();
+        }
+        // Playwright Extra observes future page events, but the initial persistent
+        // tab exists before those listeners. Await its hooks and reload the blank
+        // page so init scripts apply before Harness connects or site state loads.
+        for (const page of context.pages()) {
+          // 4.3.6 exposes its lifecycle dispatcher at runtime but strips it
+          // from declarations as @internal. Keep that adapter explicit and tested.
+          const hooks = launcher.plugins as unknown as {
+            dispatchBlocking(
+              method: "onPageCreated",
+              page: Page,
+            ): Promise<unknown>;
+          };
+          await hooks.dispatchBlocking("onPageCreated", page);
+          await page.goto("about:blank");
+          signal?.throwIfAborted();
         }
         const browser = context.browser();
         if (!browser) {

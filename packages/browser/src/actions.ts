@@ -21,6 +21,8 @@ export const BrowserTarget = z.object({
   placeholder: z.string(),
   near: z.string().optional(),
   inViewport: z.boolean().optional(),
+  /** In the site's header, sidebar or footer rather than the page's own content. */
+  nav: z.boolean().optional(),
   href: z.string().optional(),
   options: z
     .array(z.object({ value: z.string(), text: z.string() }))
@@ -54,11 +56,25 @@ export class BrowserActionFailure extends Error {
     readonly performed: boolean,
     readonly kind: "locator" | "action" | "outcome",
     readonly uncertain = false,
+    readonly reason?: string,
   ) {
     super(
-      `browser.${kind}: ${performed ? "The action executed but its result was not verified; observe before deciding what to do next." : uncertain ? "The action may have executed before the timeout; do not repeat it. Observe before deciding what to do next." : "The target could not be safely acted on; observe the page again."}`,
+      `browser.${kind}: ${performed ? "The action executed but its result was not verified; observe before deciding what to do next." : uncertain ? "The action may have executed before the timeout; do not repeat it. Observe before deciding what to do next." : "The target could not be safely acted on; observe the page again."}${reason ? ` Reason: ${reason}.` : ""}`,
     );
   }
+}
+
+/** Why an action failed, in fixed words: a raw browser error can quote page content. */
+export function failureReason(error: unknown): string | undefined {
+  const text = `${(error as Error)?.name ?? ""} ${(error as Error)?.message ?? ""}`;
+  if (/ambiguous/i.test(text)) return "more than one element matches this target";
+  if (/not-found|no verified target/i.test(text)) return "the element is not visible on screen right now; use the scroll action with this same target to bring it into view";
+  if (/intercepts pointer events/i.test(text)) return "another element is covering it";
+  if (/destructive|outward-facing|sign in manually/i.test(text)) return "the safety rules do not allow this control";
+  if (/link destination/i.test(text)) return "the link now points somewhere else";
+  if (/not (?:an? )?(?:<input|editable|fillable)|cannot (?:fill|type)/i.test(text)) return "this control does not accept typing";
+  if (/timeout/i.test(text)) return "the browser timed out waiting for it";
+  return undefined;
 }
 
 /** Trusted worker execution: the same semantic resolver and outcome checks used by the recorder. */
@@ -200,7 +216,8 @@ export async function performBrowserAction(
     const settled = await tracker.wait();
     const result = await verifyOutcome(page, step, before, {
       signal,
-      timeoutMs: action.action === "wait" && step.expect?.length ? 15_000 : 5000,
+      // A named outcome can take a while (audio loading, a streamed answer); a success still returns at once.
+      timeoutMs: step.expect?.length ? 15_000 : 5000,
       locator,
       selectedValue,
     });
@@ -225,6 +242,7 @@ export async function performBrowserAction(
       performed,
       kind,
       dispatchStarted && !performed,
+      failureReason(error),
     );
   } finally {
     tracker.dispose();

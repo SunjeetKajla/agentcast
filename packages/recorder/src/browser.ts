@@ -1,6 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
 import {
-  chromium,
   devices,
   type Browser,
   type BrowserContext,
@@ -8,10 +7,9 @@ import {
   type LaunchOptions,
   type Page,
 } from "playwright-core";
-import { addExtra } from "playwright-extra";
-import StealthPlugin from "puppeteer-extra-plugin-stealth";
 import { launchGpuBrowser, type GpuInfo, type GpuPreference } from "./gpu.ts";
-import { safeUserAgentOverride } from './stealth';
+import { createChromiumLauncher } from "./stealth";
+import { UNSTRETCH_SCRIPT } from "./unstretch";
 
 export type FormFactor = "desktop" | "mobile";
 
@@ -71,20 +69,11 @@ export async function launchRecorderBrowser(
     throw new Error(
       "Use deviceScaleFactor instead of a raw device-scale-factor flag",
     );
-  const launcher = addExtra(chromium);
-  if (options.stealth !== false) {
-    launcher.plugins.setDependencyResolution('stealth/evasions/user-agent-override', safeUserAgentOverride);
-    const stealth = StealthPlugin();
-    // Never let a spoofed GPU string turn a software fallback into a hardware success.
-    stealth.enabledEvasions.delete("webgl.vendor");
-    // Its stand-in iframe window breaks sites that read the pixel ratio through an iframe to detect
-    // browser zoom: Sarvam then "corrects" body zoom to 1/DPR and every take is filmed at half size.
-    stealth.enabledEvasions.delete("iframe.contentWindow");
-    // Keep Playwright's configured mobile/custom UA intact.
-    if (mobile || options.userAgent)
-      stealth.enabledEvasions.delete("user-agent-override");
-    launcher.use(stealth);
-  }
+  const launcher = createChromiumLauncher({
+    stealth: options.stealth,
+    userAgent: options.userAgent,
+    isMobile: mobile,
+  });
   let launchingBrowser: Browser | undefined;
   let closeOnAbort: (() => Promise<void>) | undefined;
   const onAbort = () => {
@@ -169,6 +158,7 @@ export async function launchRecorderBrowser(
     // tsx (the worker's runtime) wraps named functions in __name(), which then breaks every
     // page.evaluate that defines one. Give pages a no-op __name; a string is never rewritten.
     await context.addInitScript({ content: KEEP_NAMES });
+    await context.addInitScript({ content: UNSTRETCH_SCRIPT });
     const page = await context.newPage();
     await page.evaluate(KEEP_NAMES);
     options.signal?.throwIfAborted();

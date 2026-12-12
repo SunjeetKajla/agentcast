@@ -209,9 +209,10 @@ describe("recorder browser lifecycle", () => {
     expect(mocks.newContext).toHaveBeenCalledWith(
       expect.objectContaining({ storageState: { cookies: state.cookies, origins: state.origins } }),
     );
-    // The only init script is the __name shim; saved state never goes through one.
+    // Saved state never goes through an init script; only the __name shim and the layout guard do.
     expect(mocks.addInitScript.mock.calls).toEqual([
       [{ content: expect.not.stringMatching(/localStorage|cookie/) }],
+      [{ content: expect.stringContaining("agentcast-unstretch") }],
     ]);
     expect(mocks.newContext.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.newPage.mock.invocationCallOrder[0]!,

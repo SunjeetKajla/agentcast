@@ -1,4 +1,29 @@
 import { createRequire } from "node:module";
+import { chromium } from "playwright-core";
+import { addExtra } from "playwright-extra";
+import StealthPlugin from "puppeteer-extra-plugin-stealth";
+
+/** One isolated plugin set per owned browser; shared by filming and exploration. */
+export function createChromiumLauncher(
+  options: { stealth?: boolean; userAgent?: string; isMobile?: boolean } = {},
+) {
+  const launcher = addExtra(chromium);
+  if (options.stealth !== false) {
+    launcher.plugins.setDependencyResolution(
+      "stealth/evasions/user-agent-override",
+      safeUserAgentOverride,
+    );
+    const stealth = StealthPlugin();
+    // Keep GPU diagnostics honest, including CPU software-rendering fallbacks.
+    stealth.enabledEvasions.delete("webgl.vendor");
+    // Iframe window spoofing breaks DPR/zoom detection on real product pages.
+    stealth.enabledEvasions.delete("iframe.contentWindow");
+    if (options.isMobile || options.userAgent)
+      stealth.enabledEvasions.delete("user-agent-override");
+    launcher.use(stealth);
+  }
+  return launcher;
+}
 
 const require = createRequire(import.meta.url);
 type Client = { send(method: string, params?: unknown): Promise<unknown> };

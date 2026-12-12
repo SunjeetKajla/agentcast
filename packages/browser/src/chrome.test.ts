@@ -2,11 +2,19 @@ import { EventEmitter } from "node:events";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Browser, BrowserContext, LaunchOptions } from "playwright-core";
 
-const mocks = vi.hoisted(() => ({ launch: vi.fn(), route: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  launch: vi.fn(),
+  route: vi.fn(),
+  launcher: vi.fn(),
+  hooks: vi.fn(),
+}));
 vi.mock("playwright-core", () => ({
   chromium: { launchPersistentContext: mocks.launch },
 }));
 vi.mock("@agentcast/recorder/gpu", () => ({ launchGpuBrowser: mocks.route }));
+vi.mock("@agentcast/recorder/stealth", () => ({
+  createChromiumLauncher: mocks.launcher,
+}));
 import { launchExplorationChrome } from "./chrome.ts";
 
 const gpu = {
@@ -36,6 +44,10 @@ function fakeContext() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.launcher.mockReturnValue({
+    launchPersistentContext: mocks.launch,
+    plugins: { dispatchBlocking: mocks.hooks },
+  });
   mocks.route.mockImplementation(async (launch, options) => ({
     browser: await launch({
       ...options,
@@ -48,6 +60,47 @@ beforeEach(() => {
 });
 
 describe("exploration Chrome ownership", () => {
+  it("uses the shared stealth defaults and preserves explicit context identity and opt-out", async () => {
+    mocks.launch.mockImplementation(async () => fakeContext().context);
+    const first = await launchExplorationChrome("/tmp/default");
+    await first.context.close();
+    expect(mocks.launcher).toHaveBeenNthCalledWith(1, {
+      stealth: undefined,
+      userAgent: undefined,
+      isMobile: undefined,
+    });
+    const second = await launchExplorationChrome("/tmp/custom", {
+      stealth: false,
+      contextOptions: { userAgent: "AgentCastCustom/1.0", isMobile: true },
+    });
+    await second.context.close();
+    expect(mocks.launcher).toHaveBeenNthCalledWith(2, {
+      stealth: false,
+      userAgent: "AgentCastCustom/1.0",
+      isMobile: true,
+    });
+  });
+
+  it("initializes the existing persistent tab before exposing it to GPU verification", async () => {
+    const owned = fakeContext();
+    const page = {
+      goto: vi.fn(async () => {}),
+      evaluate: vi.fn(async () => {}),
+    };
+    vi.spyOn(owned.context, "pages").mockReturnValue([page as any]);
+    mocks.launch.mockResolvedValue(owned.context);
+    mocks.route.mockImplementation(async (launch) => {
+      const browser = await launch({});
+      expect(mocks.hooks).toHaveBeenCalledExactlyOnceWith(
+        "onPageCreated",
+        page,
+      );
+      expect(page.goto).toHaveBeenCalledExactlyOnceWith("about:blank");
+      return { browser, gpu };
+    });
+    const result = await launchExplorationChrome("/tmp/profile");
+    await result.context.close();
+  });
   it("delegates verification and routing, retaining profile, video, CDP and context options", async () => {
     const owned = fakeContext();
     mocks.launch.mockResolvedValue(owned.context);

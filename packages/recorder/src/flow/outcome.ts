@@ -302,16 +302,27 @@ async function check(
               ),
             ),
       );
-    case "element":
-      return (
-        isAriaRole(expectation.role) &&
-        visibleInViewport(
+    case "element": {
+      if (!isAriaRole(expectation.role)) return false;
+      if (
+        await visibleInViewport(
           page.getByRole(expectation.role, {
             name: expectation.name,
             exact: true,
           }),
         )
-      );
+      )
+        return true;
+      // A player's button may be "Pause" or "Pause video": the state is the verb, not the rest.
+      const toggled = /^(pause|stop|mute|unmute)\b/i.exec(expectation.name)?.[1];
+      return toggled
+        ? visibleInViewport(
+            page.getByRole(expectation.role, {
+              name: new RegExp(`^${toggled}\\b`, "i"),
+            }),
+          )
+        : false;
+    }
     case "value": {
       const byLabel = page.getByLabel(expectation.target, { exact: true });
       const sameTarget = [

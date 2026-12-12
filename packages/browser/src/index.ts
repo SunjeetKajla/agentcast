@@ -311,7 +311,7 @@ export function createBrowserAgent(options: {
             const file = `explore/frames/${task.id}/${trace.length}.png`;
             try {
               const page = context!.pages()[0]!;
-              await writeFile(join(options.dir, file), observation.image ? Buffer.from(observation.image, "base64") : await page.screenshot({type:"png",timeout:2000,mask:[page.locator('input,textarea,[contenteditable=true]')]}));
+              await writeFile(join(options.dir, file), observation.image ? Buffer.from(observation.image, "base64") : await page.screenshot({type:"png",timeout:2000,maskColor:"#e9e9ec",mask:[page.locator('input,textarea,[contenteditable=true]')]}));
               screenshot = file;
             } catch { task.signal.throwIfAborted(); }
           }
@@ -428,8 +428,12 @@ export function createBrowserAgent(options: {
         const content = () => {
           const { image, ...observed } = observation!;
           const visible = observed.targets.filter((t) => t.inViewport !== false);
-          const targets = visible.slice(0, 30).map((t) => Object.fromEntries(Object.entries(t)
-            .filter(([key, value]) => key !== "inViewport" && value !== "" && value !== undefined)
+          // A page whose layout pushes everything off-screen still has controls worth naming, and a
+          // tool's own controls come before the site's menus when they can't all be listed.
+          const targets = [...(visible.length >= 3 ? visible : observed.targets)]
+            .sort((a, b) => Number(Boolean(a.nav)) - Number(Boolean(b.nav)))
+            .slice(0, 45).map((t) => Object.fromEntries(Object.entries(t)
+            .filter(([key, value]) => key !== "inViewport" && key !== "nav" && value !== "" && value !== undefined)
             .map(([key, value]) => [key, typeof value === "string" && key !== "id" && key !== "href" ? value.slice(0, 90) : value])));
           const data = { ...observed, text: observed.text.slice(0, 1400), targets,
             omittedTargets: observed.targets.length - targets.length,
@@ -556,6 +560,18 @@ export function createBrowserAgent(options: {
               throw new Error(
                 "This task contains an executed action whose result could not be verified. Submit completed=false and a blocker; a fresh repair must verify it independently.",
               );
+            if (raw.completed === true && "steps" in raw) {
+              const acted = trace.filter(
+                (step) =>
+                  step.outcome === "verified" &&
+                  !["navigate", "wait", "scroll"].includes(step.action) &&
+                  !/\b(accept|allow|agree|cookies?|consent)\b/i.test(step.target_text ?? ""),
+              ).length;
+              if (acted < 2)
+                throw new Error(
+                  `This demo has ${acted} verified product action(s); a film needs at least two that visibly change the page. Continue: try another sample, preset or option, then submit.`,
+                );
+            }
             const report = {
               ...raw,
               ...("steps" in raw ? { steps: trace } : {}),
@@ -579,6 +595,9 @@ export function createBrowserAgent(options: {
               .object({ url: z.string().max(2000) })
               .strict()
               .parse(args);
+            // The run starts on this page; asking for it again is not an error.
+            if (url.replace(/\/$/, "") === observation!.url.replace(/\/$/, ""))
+              return content();
             if (!observation!.targets.some((t) => t.href === url))
               throw new Error(
                 "Only URLs observed in current page links can be navigated to",

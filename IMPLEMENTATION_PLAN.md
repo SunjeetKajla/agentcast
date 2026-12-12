@@ -518,3 +518,7 @@ The Sarvam repair also keeps proof windows inside both canvas dimensions, source
 Live validation also exposed incidental consent headings being learned during unrelated actions. Automatic learning now filters those while preserving explicit checks. Repairs receive the verified clean action hints and failed controls, and late usage reports preserve completed results before rejecting subsequent calls.
 
 Payoff preservation: each successful take retains a 1.2 s result tail. Music-led shot options exclude setup before the focused action and keep the verified result inside the source span. Content analysis prefers the latest drawn-board state. Flat proof windows retain a visible forward camera move instead of a near-static playback-timer shot.
+
+### Shared exploration and recorder browser configuration (2026-11-09)
+
+Exploration now uses the recorder's per-launcher Playwright Extra/Puppeteer Extra stealth configuration. Shared setup retains the cancellation-safe user-agent override, disables WebGL vendor spoofing, and preserves explicit/mobile user agents. Persistent exploration tabs are initialized before Harness connects; future tabs use the plugin lifecycle. `ExplorationChromeOptions.stealth: false` opts out. No dependencies, artifact contracts or model tool permissions change. Local Chrome fixtures verify initial tabs, new tabs/popups, identity settings, actual GPU fallback, capture and cancellation; access blocks remain blocking.
