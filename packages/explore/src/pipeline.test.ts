@@ -122,7 +122,7 @@ describe("exploration orchestration (ported worker regressions)", () => {
     vi.mocked(options.browser.inspect).mockImplementation(async (requested)=>({facts:{url:requested,title:"Product",height:1000,viewport:900,tabs:[],links:[{href:"/playground",text:"Playground",inNav:true},{href:"/templates",text:"Templates",inNav:true},{href:"/contact-us",text:"Contact sales",inNav:true},{href:"https://evil.example/demo",text:"External demo",inNav:true}]}}));
     vi.mocked(options.agent.run).mockResolvedValue(complete("scout-id",{entry_url:url,access:"public",reason:"Public",blockers:[],candidates:[candidate("Preview product")]}));
     const plan = await discoverProduct(options);
-    expect(plan.candidates.map((c)=>new URL(c.start_url).pathname)).toEqual(["/","/playground","/templates"]);
+    expect(plan.candidates.map((c)=>new URL(c.start_url).pathname).sort()).toEqual(["/","/playground","/templates"]);
     expect(plan.candidates.every((c)=>!c.performed && c.steps.length===0)).toBe(true);
     expect(options.agent.run).toHaveBeenCalledTimes(1);
   });

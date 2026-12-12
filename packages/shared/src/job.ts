@@ -14,6 +14,7 @@ export const StageName = z.enum([
   "understand",
   "auth",
   "discover",
+  "gate-plan",
   "flow-runs",
   "gate-flows",
   "record",
@@ -27,7 +28,7 @@ export const StageName = z.enum([
 ]);
 export type StageName = z.infer<typeof StageName>;
 
-export const GateName = z.enum(["gate-flows", "gate-script", "gate-preview"]);
+export const GateName = z.enum(["gate-plan", "gate-flows", "gate-script", "gate-preview"]);
 export type GateName = z.infer<typeof GateName>;
 
 export type StageInfo = {
@@ -45,7 +46,13 @@ export const STAGES: readonly StageInfo[] = [
   { name: "understand", label: "Understand", after: [] },
   { name: "auth", label: "Sign in", after: [] },
   { name: "discover", label: "Explore", after: ["understand", "auth"] },
-  { name: "flow-runs", label: "Try flows", after: ["discover"] },
+  {
+    name: "gate-plan",
+    label: "Review plan",
+    after: ["discover"],
+    gate: true,
+  },
+  { name: "flow-runs", label: "Try flows", after: ["gate-plan"] },
   {
     name: "gate-flows",
     label: "Review flows",
@@ -169,9 +176,9 @@ export const StageState = z.object({
 });
 export type StageState = z.infer<typeof StageState>;
 
-/** state.json: everything the worker needs to resume, and what GET /jobs/:id returns. Version 5 makes voiceover mode-dependent for music-led HyperFrames edits. */
+/** state.json: everything the worker needs to resume, and what GET /jobs/:id returns. Version 6 adds the film plan review. Version 5 makes voiceover mode-dependent for music-led HyperFrames edits. */
 export const Job = z.object({
-  schemaVersion: z.literal(5),
+  schemaVersion: z.literal(6),
   id: z.string(),
   createdAt: IsoTime,
   updatedAt: IsoTime,
@@ -184,12 +191,15 @@ export type Job = z.infer<typeof Job>;
 /** A state.json from an older version, brought up to date: version 2 jobs were all narrated. */
 export function upgradeJob(raw: unknown): unknown {
   const job = raw as
-    { schemaVersion?: number; config?: Record<string, unknown> } | undefined;
-  if (![2, 3, 4].includes(job?.schemaVersion ?? 0) || !job?.config) return raw;
+    | { schemaVersion?: number; config?: Record<string, unknown>; stages?: Record<string, unknown> }
+    | undefined;
+  if (![2, 3, 4, 5].includes(job?.schemaVersion ?? 0) || !job?.config) return raw;
   return {
     ...job,
-    schemaVersion: 5,
-    config: { voiceover: true, ...job.config },
+    schemaVersion: 6,
+    config: job!.schemaVersion === 5 ? job!.config : { voiceover: true, ...job!.config },
+    // Older jobs had no plan to review.
+    stages: { ...job!.stages, "gate-plan": { status: "skipped", attempts: 0 } },
   };
 }
 
@@ -197,6 +207,13 @@ export function upgradeJob(raw: unknown): unknown {
 export const StoredJob = z.preprocess(upgradeJob, Job);
 
 // Gate decisions: the POST /jobs/:id/gates/:gate body
+
+export const PlanDecision = z.object({
+  action: z.literal("approve"),
+  /** The pages to send agents to, in order. Leave out to accept the plan as is. */
+  demos: z.array(z.url()).optional(),
+});
+export type PlanDecision = z.infer<typeof PlanDecision>;
 
 export const FlowsDecision = z.object({
   action: z.literal("approve"),
@@ -234,6 +251,7 @@ export const PreviewDecision = z.discriminatedUnion("action", [
 export type PreviewDecision = z.infer<typeof PreviewDecision>;
 
 export const GATE_DECISIONS = {
+  "gate-plan": PlanDecision,
   "gate-flows": FlowsDecision,
   "gate-script": ScriptDecision,
   "gate-preview": PreviewDecision,

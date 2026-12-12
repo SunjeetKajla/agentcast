@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { Brand, Flow, ReplayPlan } from "@agentcast/shared";
+import type { Brand, Flow, ReplayPlan, SurveyPage } from "@agentcast/shared";
 import type { PageRead } from "@agentcast/browser";
 import type { PageColors, LogoCandidate, ColorSample } from "./brand";
 import type { PageFacts } from "./tour";
@@ -41,6 +41,10 @@ export type BrowserAdapter = {
     cloud?: { file: string; kind: "integrations" | "customers" | "unknown" }[];
   }>;
   rehearse(flow: Flow, options: BrowserOptions): Promise<RehearsalResult>;
+  /** Links that only appear while a header menu is open. */
+  menuLinks?(url: string, options: BrowserOptions): Promise<PageFacts["links"]>;
+  /** Opens each page and counts its live controls; no model involved. */
+  surveyPages?(urls: string[], options: BrowserOptions): Promise<SurveyPage[]>;
   signIn?(options: {
     url: string;
     profileDir: string;

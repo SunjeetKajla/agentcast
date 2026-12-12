@@ -863,3 +863,5 @@ h1, h2, h3 { text-wrap: balance; }
 
 /* Flow titles wrap to their length instead of clipping */
 .rv-title { display: block; resize: none; overflow: hidden; field-sizing: content; min-height: 1.3em; line-height: 1.2; font-family: inherit; }
+
+.rv-move { display: flex; flex-direction: column; gap: 4px; }

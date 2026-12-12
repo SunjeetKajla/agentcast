@@ -17,6 +17,7 @@ import { MusicPlan } from "./music.ts";
 import { BeatSheet } from "./reference.ts";
 import { ArtDirection, BrandKit, LayerList, ProductOutputs, FlowAudioFiles } from "./art.ts";
 import { CoverageReport } from "./coverage.ts";
+import { FilmPlan, SiteSurvey } from "./survey.ts";
 import { RecordingDiagnostics } from "./recording-diagnostics.ts";
 import { Script, Storyboard } from "./story.ts";
 import { Timeline } from "./timeline.ts";
@@ -50,6 +51,8 @@ export const jobPaths = {
   captureOverrides: "record/overrides.json",
   capturePlan: "record/plan.json",
   qualityRevision: "quality/revision.json",
+  siteSurvey: "explore/survey.json",
+  filmPlan: "explore/film-plan.json",
   recording: (ff: FormFactor) => `record/${ff}/recording.mp4`,
   timeline: (ff: FormFactor) => `record/${ff}/timeline.json`,
   recordingDiagnostics: (ff: FormFactor) => `record/${ff}/diagnostics.json`,
@@ -98,6 +101,8 @@ export const ARTIFACTS: { pattern: RegExp; schema: z.ZodType }[] = [
   { pattern: /^explore\/traces\/[a-z0-9_-]+\.json$/i, schema: BrowserTrace },
   { pattern: /^explore\/runtime\/[a-z0-9_-]+\.json$/i, schema: BrowserRuntime },
   { pattern: /^explore\/coverage\.json$/, schema: CoverageReport },
+  { pattern: /^explore\/survey\.json$/, schema: SiteSurvey },
+  { pattern: /^explore\/film-plan\.json$/, schema: FilmPlan },
   { pattern: /^auth\/state\.json$/, schema: AuthState },
   { pattern: /^record\/(desktop|mobile)\/timeline\.json$/, schema: Timeline },
   { pattern: /^record\/(desktop|mobile)\/diagnostics\.json$/, schema: RecordingDiagnostics },

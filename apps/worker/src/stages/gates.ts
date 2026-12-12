@@ -1,12 +1,40 @@
 import type { z } from "zod";
-import { FlowsFile, QualityReport, Script, jobPaths, type GateName } from "@agentcast/shared";
 import { readOptional } from "../material.ts";
+import { CreativeBrief, ExplorationPlan, FilmPlan, FlowsFile, QualityReport, Script, jobPaths, type GateName } from "@agentcast/shared";
+import { planCandidates } from "@agentcast/explore";
 import type { StageContext } from "../context.ts";
 import { AddFlow, StepEdit, addFlow, editStep } from "./flow-runs.ts";
 import type { GateFn } from "./types.ts";
 
 // What each gate decision changes before the gate releases. Owner: Kaustav.
 // A preview "revise" is handled by the orchestrator: it sends direct and preview back.
+
+/** Which pages get an agent, and in what order. Agents have not spent anything yet. */
+const plan: GateFn<"gate-plan"> = async (ctx, decision) => {
+  if (!decision.demos) return;
+  if (!decision.demos.length) throw new Error("Keep at least one page to demo.");
+  const film = await ctx.read(jobPaths.filmPlan, FilmPlan);
+  const known = new Map(film.items.map((i) => [i.url, i]));
+  const unknown = decision.demos.filter((url) => !known.has(url));
+  if (unknown.length) throw new Error(`unknown pages: ${unknown.join(", ")}`);
+  const chosen = new Set(decision.demos);
+  const items = [
+    ...decision.demos.map((url) => ({ ...known.get(url)!, tier: "demo" as const })),
+    ...film.items
+      .filter((i) => !chosen.has(i.url))
+      .map((i) => (i.tier === "demo" ? { ...i, tier: "glimpse" as const, outline: [] } : i)),
+  ];
+  const covered = new Set(items.filter((i) => i.tier === "demo").flatMap((i) => i.covers));
+  const brief = await ctx.read(jobPaths.creativeBrief, CreativeBrief);
+  const next = FilmPlan.parse({
+    ...film,
+    items,
+    uncovered: brief.mustShow.filter((_, i) => !covered.has(i)),
+  });
+  await ctx.write(jobPaths.filmPlan, FilmPlan, next);
+  const exploration = await ctx.read("explore/plan.json", ExplorationPlan);
+  await ctx.write("explore/plan.json", ExplorationPlan, { ...exploration, candidates: planCandidates(next) });
+};
 
 /** Selection, order and titles from gate 1 → explore/flows.json. */
 const flows: GateFn<"gate-flows"> = async (ctx, decision) => {
@@ -51,6 +79,7 @@ const script: GateFn<"gate-script"> = async (ctx, decision) => {
 };
 
 export const gates: { [G in GateName]?: GateFn<G> } = {
+  "gate-plan": plan,
   "gate-flows": flows,
   "gate-script": script,
   "gate-preview": async (ctx, decision) => {

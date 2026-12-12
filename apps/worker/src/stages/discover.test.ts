@@ -19,8 +19,8 @@ afterEach(() => vi.unstubAllEnvs());
 describe("worker exploration budget", () => {
   it("defaults to economical exploration without changing JobConfig", () => {
     expect(explorationBudgetFromEnv({})).toEqual({
-      maxFlows: 3,
-      maxSections: 12,
+      maxFlows: 5,
+      maxSections: 24,
       maxScouts: 1,
     });
   });
@@ -38,14 +38,14 @@ describe("worker exploration budget", () => {
         AGENTCAST_EXPLORE_MAX_SECTIONS: "-1",
         AGENTCAST_EXPLORE_MAX_SCOUTS: "NaN",
       }),
-    ).toEqual({ maxFlows: 3, maxSections: 12, maxScouts: 1 });
+    ).toEqual({ maxFlows: 5, maxSections: 24, maxScouts: 1 });
     expect(
       explorationBudgetFromEnv({
         AGENTCAST_EXPLORE_MAX_FLOWS: " 4 ",
         AGENTCAST_EXPLORE_MAX_SECTIONS: "9007199254740999999999",
         AGENTCAST_EXPLORE_MAX_SCOUTS: "",
       }),
-    ).toEqual({ maxFlows: 4, maxSections: 12, maxScouts: 1 });
+    ).toEqual({ maxFlows: 4, maxSections: 24, maxScouts: 1 });
   });
   it("maps worker environment into ExploreOptions using injected browser dependencies", async () => {
     vi.stubEnv("AGENTCAST_EXPLORE_MAX_FLOWS", "9");

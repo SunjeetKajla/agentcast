@@ -1,3 +1,4 @@
+import { access } from "node:fs/promises";
 import { join } from "node:path";
 import {
   GATE_DECISIONS,
@@ -355,9 +356,9 @@ export class Orchestrator {
   }
 
   private openGate(live: Live, gate: GateName): void {
-    if (live.job.config.autopilot) {
+    const pass = () =>
       void this.release(live, gate, { action: "approve" }, { manual: false }).catch(() => {});
-    } else {
+    const wait = () =>
       this.setStage(live, gate, {
         status: "waiting",
         // When the wait began, so the job page can time it and place it on the run's timeline.
@@ -365,7 +366,11 @@ export class Orchestrator {
         finishedAt: undefined,
         message: "Waiting for your review",
       });
-    }
+    if (live.job.config.autopilot) pass();
+    // Only a film plan is worth stopping for; a scouted or signed-in job may have none.
+    else if (gate === "gate-plan")
+      void access(join(this.store.dir(live.job.id), jobPaths.filmPlan)).then(wait, pass);
+    else wait();
   }
 
   /** Save the decision, apply it, and let the pipeline continue (or, for a preview revise, go back). */

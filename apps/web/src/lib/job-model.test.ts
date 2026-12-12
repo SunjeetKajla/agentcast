@@ -21,7 +21,7 @@ async function jobWith(rows: [string, StageStatus, number?, number?][], status: 
 
 describe("the job page model", () => {
   test("a running job: the stage, the colour, and a timeline that ends at now with estimates after", async () => {
-    const job = await jobWith([["understand", "done", 0, 21], ["auth", "skipped"], ["discover", "done", 21, 129], ["flow-runs", "running", 129]], "running");
+    const job = await jobWith([["understand", "done", 0, 21], ["auth", "skipped"], ["discover", "done", 21, 129], ["gate-plan", "skipped"], ["flow-runs", "running", 129]], "running");
     const now = T0 + 160_000;
     expect(currentStage(job)).toBe("flow-runs");
     expect(fieldState(job)).toBe("run");

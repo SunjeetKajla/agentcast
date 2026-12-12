@@ -146,6 +146,16 @@ describe("Job versions", () => {
   });
 });
 
+test("a version 5 job gains the plan review as already passed, with its config untouched", () => {
+  const current = Job.parse(JSON.parse(readFileSync(new URL("../fixtures/job-state.json", import.meta.url), "utf8")));
+  const { "gate-plan": _gone, ...stages } = current.stages;
+  const old = { ...current, schemaVersion: 5, stages, config: { ...current.config, voiceover: false } };
+  const upgraded = StoredJob.parse(old);
+  expect(upgraded.schemaVersion).toBe(6);
+  expect(upgraded.stages["gate-plan"].status).toBe("skipped");
+  expect(upgraded.config.voiceover).toBe(false);
+});
+
 describe("local exploration migration", () => {
   test.each([3, 4])(
     "upgrades v%s jobs and preserves legacy auth for viewing",
@@ -167,7 +177,7 @@ describe("local exploration migration", () => {
         },
       };
       expect(StoredJob.parse(old)).toMatchObject({
-        schemaVersion: 5,
+        schemaVersion: 6,
         config: { auth: { mode: "vault" } },
       });
     },

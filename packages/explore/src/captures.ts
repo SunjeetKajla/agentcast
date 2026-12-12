@@ -50,16 +50,59 @@ export async function capturePages(
     if (Date.now() > deadline || o.signal?.aborted) break;
     try {
       if (i) await page.goto(url, { waitUntil: "load", timeout: 15_000 });
-      await page.waitForTimeout(1200);
+      await waitForPaintedText(page, o.signal);
       await hideConsent(page).catch(() => undefined);
       const file = `brief/captures/${String(i + 1).padStart(2, "0")}.jpg`;
-      await page.screenshot({ path: join(dir, file), type: "jpeg", quality: 80, mask: [page.locator("input,textarea,[contenteditable=true]")] });
+      await page.screenshot({ path: join(dir, file), type: "jpeg", quality: 80, mask: [page.locator("input,textarea,[contenteditable=true]")], maskColor: MASK_COLOR });
       out.push({ file, url: page.url() });
     } catch {
       // A page that won't load is left out; the others still count.
     }
   }
   return out;
+}
+
+/** Playwright's default is bright magenta, which reads as a glitch in a wall of pages. */
+export const MASK_COLOR = "#e9e9ec";
+
+/** Characters of text a person can read in the viewport now, outside the header and footer. */
+function paintedText() {
+  let size = 0;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) {
+    const parent = walker.currentNode.parentElement;
+    const text = walker.currentNode.textContent?.trim() ?? "";
+    if (!parent || !text || parent.closest("header,nav,footer,script,style,noscript")) continue;
+    const rect = parent.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth || rect.width <= 2) continue;
+    let opacity = 1;
+    for (let el: Element | null = parent; el && opacity >= 0.9; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.visibility === "hidden" || style.display === "none") opacity = 0;
+      else opacity *= Number(style.opacity);
+    }
+    if (opacity >= 0.9) size += text.length;
+  }
+  return size;
+}
+
+/**
+ * Waits for a page's entrance animation: until readable text holds steady, or `maxMs` passes.
+ * True when there is something to see; a page still blank at the end isn't worth a frame.
+ */
+export async function waitForPaintedText(page: RecorderBrowser["page"], signal?: AbortSignal, maxMs = 3500): Promise<boolean> {
+  const until = Date.now() + maxMs;
+  let last = -1;
+  for (;;) {
+    signal?.throwIfAborted();
+    // A consent banner is readable text too, and would end the wait while the page is still blank.
+    await hideConsent(page).catch(() => undefined);
+    const size = await evaluateInPage(page, paintedText);
+    if (size >= 60 && size === last) return true;
+    if (Date.now() >= until) return size >= 60;
+    last = size;
+    await page.waitForTimeout(300);
+  }
 }
 
 /** Hides cookie and consent banners (pinned, about cookies or consent, with buttons, small) so they aren't in the frame. */

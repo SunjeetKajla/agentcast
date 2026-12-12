@@ -26,6 +26,7 @@ export const STAGE_TITLE: Record<StageName, string> = {
   understand: "Understanding",
   auth: "Sign in",
   discover: "Exploring",
+  "gate-plan": "Review the plan",
   "flow-runs": "Trying flows",
   "gate-flows": "Review flows",
   record: "Recording",
@@ -43,6 +44,7 @@ export const STAGE_LEAD: Record<StageName, string> = {
   understand: "Reading your product’s pages to work out its brand and what the video has to prove.",
   auth: "A Chrome window is open on the worker’s machine. Sign in there, then press “I’m signed in” here or close that window. Your password stays in Chrome.",
   discover: "An agent is finding the real way into your app.",
+  "gate-plan": "These pages get a browser agent, in this order. Reorder or remove any before agents spend tokens.",
   "flow-runs": "Agents try the flows worth showing, side by side. Each one is replayed in a fresh local Chrome.",
   "gate-flows": "Pick, order and rename the flows to film. These are the frames each one reached when it replayed.",
   record: "Each approved flow replays in a local Chromium and is filmed at 60 fps. A bad take is shot again.",
@@ -62,6 +64,7 @@ export function estimate(job: Job, stage: StageName): number {
     understand: 40,
     auth: job.config.auth.mode === "public" ? 0 : 90,
     discover: 150,
+    "gate-plan": job.config.autopilot ? 0 : 30,
     "flow-runs": 240,
     "gate-flows": job.config.autopilot ? 0 : 60,
     record: 120,
@@ -189,6 +192,8 @@ export function finding(job: Job, flows?: { total: number; selected: number }): 
       return `Reading ${hostOf(job.config.url)} to write the product brief.`;
     case "discover":
       return "An agent is mapping the way into the app. Flows come next.";
+    case "gate-plan":
+      return "The film plan is ready. No browser agent has run yet.";
     case "flow-runs":
       return "Agents are trying flows. Nothing is filmed until you approve them.";
     case "gate-flows":

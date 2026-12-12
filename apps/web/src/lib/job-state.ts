@@ -164,8 +164,8 @@ export function overallProgress(job: Job): number {
 /** The gate waiting for the person, if any. */
 export function waitingGate(
   job: Job,
-): "gate-flows" | "gate-script" | "gate-preview" | undefined {
-  for (const gate of ["gate-flows", "gate-script", "gate-preview"] as const) {
+): "gate-plan" | "gate-flows" | "gate-script" | "gate-preview" | undefined {
+  for (const gate of ["gate-plan", "gate-flows", "gate-script", "gate-preview"] as const) {
     if (job.stages[gate].status === "waiting") return gate;
   }
   return undefined;

@@ -1,5 +1,6 @@
 export * from "./agent";
 export * from "./coverage";
+export { buildFilmPlan, planCandidates } from "./filmplan";
 export {
   accessProblem,
   productEntry,

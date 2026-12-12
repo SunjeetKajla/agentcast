@@ -2,7 +2,10 @@ import {
   FilmIntent,
   FlowsFile,
   ReplayPlan,
+  SiteSurvey,
+  FilmPlan,
   jobPaths,
+  type SurveyPage,
   type Flow,
   type ProductBrief,
   type CreativeBrief,
@@ -26,6 +29,7 @@ import { toFlow, DESTRUCTIVE } from "./normalize";
 import { judgeFlows, selectFlows, type JudgeScores } from "./score";
 import { acquireCandidates } from "./acquire";
 import { tourFlows } from "./tour";
+import { buildFilmPlan, planCandidates } from "./filmplan";
 import { requestHash, runTask } from "./task";
 import type {
   ArtifactIO,
@@ -43,11 +47,19 @@ import {
   collectTaskCoverage,
   coverageUrl,
   coverageArea,
+  isContactPage,
   noteInspection,
   noteReplay,
   summarizeCoverage,
   type ExploreBudget,
 } from "./coverage";
+import {
+  FILM_FLOWS,
+  entranceGuesses,
+  fillFromSurvey,
+  substantialFlow,
+  surveyTargets,
+} from "./survey";
 
 export type ExploreOptions = {
   url: string;
@@ -201,14 +213,112 @@ async function agent<S extends typeof ScoutResult | typeof FlowRunResult>(
   }
 }
 
+/** Opens the product pages locally, once per job. A failure only means agents get less of a map. */
+async function surveyServices(
+  o: ExploreOptions,
+  coverage: CoverageReport,
+): Promise<SurveyPage[]> {
+  try {
+    return (await o.io.read(jobPaths.siteSurvey, SiteSurvey)).pages;
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+  const urls = surveyTargets(coverage);
+  if (!o.browser.surveyPages || !urls.length) return [];
+  try {
+    const pages = await o.browser.surveyPages(urls, browserOptions(o));
+    await o.io.write(jobPaths.siteSurvey, SiteSurvey, {
+      schemaVersion: 1,
+      pages,
+    });
+    for (const page of pages)
+      if (page.status === "ok") noteInspection(coverage, page.url);
+    await saveCoverage(o, coverage);
+    o.log?.(
+      `Opened ${pages.length} product page(s) locally; ${pages.filter((p) => p.live >= 2).length} have live controls.`,
+    );
+    return pages;
+  } catch (error) {
+    o.signal?.throwIfAborted();
+    o.log?.(
+      `The local product survey stopped (${(error as Error).message.split("\n")[0]?.slice(0, 200)}); scouting without it.`,
+    );
+    return [];
+  }
+}
+
+/** Failures a second attempt can't change: a bot check, a login wall, a device we lack, no budget left. */
+const UNRETRYABLE =
+  /budget exhausted|exploration token budget|captcha|verify your browser|verify you are human|requires? (?:a )?sign.?in|microphone|camera access/i;
+
+/** Once per job; a resumed job keeps the plan its reviewer saw. */
+async function filmPlanOf(
+  o: ExploreOptions,
+  pages: SurveyPage[],
+): Promise<FilmPlan> {
+  try {
+    return await o.io.read(jobPaths.filmPlan, FilmPlan);
+  } catch (error) {
+    if (!missing(error)) throw error;
+  }
+  const plan = await buildFilmPlan({
+    llm: o.llm,
+    root: o.dir,
+    product: o.product.name,
+    valueProps: o.product.valueProps,
+    mustShow: o.creative.mustShow,
+    pages,
+    ...(o.signal ? { signal: o.signal } : {}),
+    ...(o.log ? { log: o.log } : {}),
+  });
+  await o.io.write(jobPaths.filmPlan, FilmPlan, plan);
+  const count = (tier: string) => plan.items.filter((i) => i.tier === tier).length;
+  o.log?.(
+    `Film plan: ${count("demo")} to demo, ${count("glimpse")} for a glimpse, ${count("skip")} left out.${plan.uncovered.length ? ` Nothing to show for: ${plan.uncovered.join("; ")}.` : ""}`,
+  );
+  return plan;
+}
+
 /** The local page is checked independently before an agent's access classification is accepted. */
 export async function discoverProduct(
   o: ExploreOptions,
 ): Promise<ExplorationPlan> {
   const local = await o.browser.inspect(o.url, browserOptions(o));
-  const coverage = navigationInventory(o.url, local.facts, budgetOf(o));
+  const menus =
+    (await o.browser
+      .menuLinks?.(local.facts.url, browserOptions(o))
+      .catch(() => {
+        o.signal?.throwIfAborted();
+        return [];
+      })) ?? [];
+  const coverage = navigationInventory(
+    o.url,
+    { ...local.facts, links: [...menus, ...local.facts.links] },
+    budgetOf(o),
+  );
   await saveCoverage(o, coverage);
+  const survey = await surveyServices(o, coverage);
   const budget = coverage.budget;
+  // The plan comes before any browser agent. A public site with enough to demo needs no scout.
+  const film = survey.length ? await filmPlanOf(o, survey) : undefined;
+  const planned = film ? planCandidates(film).slice(0, budget.maxFlows) : [];
+  const scouts = o.publicMode && planned.length >= 2 ? 0 : budget.maxScouts;
+  const liveOf = (areaId: string) =>
+    Math.max(
+      0,
+      ...survey
+        .filter((p) => coverageArea(p.url) === areaId)
+        .map((p) => p.live),
+    );
+  const services = survey
+    .filter((p) => p.status === "ok" && p.live > 0)
+    .sort((a, b) => b.live - a.live)
+    .map(({ label, url, summary, signals }) => ({
+      label,
+      url,
+      summary,
+      signals,
+    }));
   let entryUrl = o.url;
   const candidates: Candidate[] = [];
   const seenCandidates = new Set<string>();
@@ -232,11 +342,16 @@ export async function discoverProduct(
             ),
         ),
     );
-  for (let index = 0; index < budget.maxScouts; index++) {
+  if (!scouts) candidates.push(...planned);
+  for (let index = 0; index < scouts; index++) {
     o.signal?.throwIfAborted();
     // Reserve candidate slots for actual visits to additional major sections.
-    const target = index === 0 ? undefined : pendingSections()[0];
-    if (index && !target) break;
+    // With a survey, the next section is the one with the most to operate, not the next in page order.
+    const target =
+      index === 0
+        ? undefined
+        : pendingSections().sort((a, b) => liveOf(b.id) - liveOf(a.id))[0];
+    if (index && (!target || (survey.length && !liveOf(target.id)))) break;
     const requested = target?.entryUrl ?? o.url;
     targetIds.add(coverageArea(requested));
     const remaining = budget.maxFlows - candidates.length;
@@ -264,6 +379,12 @@ export async function discoverProduct(
             signedIn: !o.publicMode,
             maxCandidates: candidateLimit,
             sections,
+            services,
+            visited: coverage.paths
+              .filter((p) =>
+                p.evidence.some((e) => e.source === "scout" && e.observed),
+              )
+              .map((p) => p.url),
             ...(target
               ? { targetSection: { label: target.label, url: requested } }
               : {}),
@@ -313,7 +434,8 @@ export async function discoverProduct(
         offSite(candidate, o.url) ||
         (o.publicMode && candidate.needs_sign_in) ||
         DESTRUCTIVE.test([candidate.title, ...candidate.outline].join(" ")) ||
-        (!o.creative.prompt?.match(/contact|inquiry|sales form/i) && /contact|inquiry|lead form/i.test(candidate.title + " " + candidate.start_url))
+        (!/contact|inquiry|sales form/i.test(o.creative.prompt ?? "") &&
+          isContactPage(candidate.start_url))
       )
         continue;
       const start = coverageUrl(candidate.start_url || scoutEntry, scoutEntry);
@@ -361,23 +483,19 @@ export async function discoverProduct(
     await saveCoverage(o, coverage);
     // Access barriers stop this section only. Other authorized sections can still be public.
   }
-  // A short scout can stop at the first showcase. Use already observed entrance links
-  // to reserve the remaining bounded attempts for likely interactive surfaces.
-  // These are hypotheses only: focused execution and fresh rehearsal still prove them.
-  if (o.publicMode && candidates.length < 2) {
-    const known = new Set(candidates.map((c) => c.start_url));
-    const entrances = local.facts.links.flatMap((link) => {
-      const start = coverageUrl(link.href, local.facts.url, link.text);
-      if (!start || known.has(start) || /contact|inquiry|blog|stories|pricing|trust/i.test(start)) return [];
-      const interactive = /playground|demo|interactive|speech|canvas|editor|builder|templates|cowork/i.test(start + " " + link.text);
-      return interactive ? [{start,label:link.text}] : [];
+  // A short scout can stop at the first showcase. Must-show items nothing covers, then the pages
+  // with the most to operate, take the remaining slots. These are hypotheses only: focused
+  // execution and fresh rehearsal still prove them.
+  if (scouts) {
+    const filled = fillFromSurvey({
+      candidates,
+      pages: (survey.length ? survey : entranceGuesses(local.facts)).filter(
+        (p) => !isContactPage(p.url),
+      ),
+      mustShow: o.creative.mustShow,
+      max: budget.maxFlows,
     });
-    for (const entrance of entrances) {
-      if (candidates.length >= budget.maxFlows) break;
-      if (known.has(entrance.start)) continue;
-      known.add(entrance.start);
-      candidates.push(Candidate.parse({title:`Explore ${(entrance.label || new URL(entrance.start).pathname).replace(/^explore\s+/i, "")}`,start_url:entrance.start,why_it_matters:"An observed public entrance may expose another product outcome; execution is not yet verified.",outline:["Inspect the public controls at this observed entrance.","Demonstrate one useful interactive outcome using defaults; prefer inline samples over opening external API consoles.","Report a blocker if no useful public interaction is available."],performed:false,needs_sign_in:false,steps:[]}));
-    }
+    candidates.splice(0, candidates.length, ...filled);
   }
   coverage.limits.candidateFlows = candidates.length;
   await saveCoverage(o, coverage);
@@ -520,15 +638,21 @@ export async function executeFlows(o: ExploreOptions): Promise<Flow[]> {
         continue;
       }
       let previous: string | undefined;
-      if (budgetOf(o).maxFlows <= 3 && [...results.values()].filter(f => f.rehearsal?.ok && f.steps.length >= 3 && !/contact|inquiry/i.test(f.title)
-        && f.steps.some((step) => ["type","select","press"].includes(step.action) || (step.action === "click" && !/mute|accept|cookie/i.test(step.target?.text ?? "")))).length >= 2) break;
+      // A film holds four flows; a task already in flight may still finish.
+      if (
+        [...results.values()].filter(
+          (f) => substantialFlow(f) && !isContactPage(f.startUrl),
+        ).length >= Math.min(FILM_FLOWS, budgetOf(o).maxFlows)
+      )
+        break;
       for (let attempt = 0; attempt < 2; attempt++) {
-        if (attempt && /budget|captcha|verify your browser|sign.in|two consecutive control actions/i.test(previous ?? "")) break;
+        // A retry needs something that could turn out differently.
+        if (attempt && UNRETRYABLE.test(previous ?? "")) break;
         try {
           const run = await agent(
             o,
             attempt ? `${id}-repair` : id,
-            candidate.title,
+            attempt ? `Retry: ${candidate.title}` : candidate.title,
             {
               url: startUrl,
               goal: flowGoal(
@@ -708,6 +832,15 @@ export async function executeFlows(o: ExploreOptions): Promise<Flow[]> {
       (flow) => flow.selected,
     ).length;
     await saveCoverage(o, coverage);
+  }
+  if (!selected.some((flow) => flow.selected)) {
+    const notes = selected
+      .slice(0, 5)
+      .map((f) => `"${f.title}": ${f.rehearsal?.ok ? (f.scoring?.rationale ?? "not strong enough") : (f.rehearsal?.reason ?? "did not replay")}`.slice(0, 220))
+      .join(" · ");
+    throw new Error(
+      `Nothing here is worth filming, so the job stopped before spending more. ${notes}`,
+    );
   }
   return selected;
 }

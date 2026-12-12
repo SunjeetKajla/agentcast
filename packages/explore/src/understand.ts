@@ -12,7 +12,7 @@ import { accessProblem, productEntry } from "./access";
  * brief written from them describes commands, not the product (ui.shadcn.com, 2026-10-21).
  */
 const KEYWORDS: Array<[RegExp, number]> = [
-  [/\/(features?|product|platform|solutions?|how-it-works|tour)\b/, 5],
+  [/\/(features?|products?|platform|solutions?|services?|apis|how-it-works|tour)\b/, 5],
   [
     /\/(examples?|showcase|gallery|blocks|templates?|themes?|charts?|components|demos?|playground|integrations)\b/,
     5,

@@ -283,12 +283,12 @@ describe("bounded same-site coverage", () => {
   it("surfaces limits including repair work without conflating them with a whole-job timeout", () => {
     const report = navigationInventory(root, facts([]));
     expect(report.budget).toMatchObject({
-      maxFlows: 3,
-      maxSections: 12,
+      maxFlows: 5,
+      maxSections: 24,
       maxScouts: 1,
     });
-    expect(report.limits.maxAgentActions).toBe(13 + 3 * 2 * 21);
-    expect(report.limits.maxAgentTimeMs).toBe(120000 + 3 * 2 * 120000);
+    expect(report.limits.maxAgentActions).toBe(13 + 5 * 2 * 21);
+    expect(report.limits.maxAgentTimeMs).toBe(120000 + 5 * 2 * 120000);
     expect(() =>
       navigationInventory(root, facts([]), { maxFlows: 13 }),
     ).toThrow();

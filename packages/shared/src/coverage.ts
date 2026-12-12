@@ -2,8 +2,8 @@ import { z } from "zod";
 
 /** Bounded exploration of observed links, never a claim of an exhaustive site crawl. */
 export const ExplorationBudget = z.object({
-  maxFlows: z.number().int().min(1).max(12).default(3),
-  maxSections: z.number().int().min(1).max(24).default(12),
+  maxFlows: z.number().int().min(1).max(12).default(5),
+  maxSections: z.number().int().min(1).max(24).default(24),
   maxScouts: z.number().int().min(1).max(4).default(1),
   scoutMaxActions: z.number().int().positive().max(64).default(12),
   flowMaxActions: z.number().int().positive().max(96).default(20),

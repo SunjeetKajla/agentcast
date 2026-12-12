@@ -8,6 +8,7 @@ import Field from "@/components/app/Field";
 import RunTimeline from "@/components/app/RunTimeline";
 import ActivityLog from "@/components/job/ActivityLog";
 import FlowReview from "@/components/job/FlowReview";
+import PlanReview from "@/components/job/PlanReview";
 import Multiview from "@/components/job/Multiview";
 import Outputs from "@/components/job/Outputs";
 import PlanBlock from "@/components/job/PlanBlock";
@@ -118,7 +119,9 @@ export default function JobView({ id }: { id: string }) {
     lead = STAGE_LEAD[gate];
     clock = mmss(inStage); sub = "waiting on you";
     body =
-      gate === "gate-flows" ? (
+      gate === "gate-plan" ? (
+        <PlanReview jobId={job.id} version={view.artifacts[jobPaths.filmPlan]} onApprove={(d) => decide("gate-plan", d)} />
+      ) : gate === "gate-flows" ? (
         <FlowReview
           jobId={job.id}
           version={view.artifacts[jobPaths.flows]}

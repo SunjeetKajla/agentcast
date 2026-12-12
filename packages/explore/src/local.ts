@@ -20,6 +20,7 @@ import {
 import {
   Flow,
   ReplayPlan,
+  type SurveyPage,
   type LocatorStrategy,
   type Target,
 } from "@agentcast/shared";
@@ -28,7 +29,8 @@ import { DESTRUCTIVE, hasSecretTarget } from "./normalize";
 import type { BrowserAdapter, BrowserOptions } from "./runtime";
 import { signInLocally } from "./sign-in";
 import { captureLogo } from "./logo";
-import { capturePages } from "./captures";
+import { MASK_COLOR, capturePages, hideConsent, waitForPaintedText } from "./captures";
+import { liveScore, pathLabel, type ControlCounts } from "./survey";
 import { captureCloud } from "./cloud";
 import { evaluateInPage } from "./evaluate";
 
@@ -202,6 +204,86 @@ export async function openProduct(
     "unavailable",
     `The product entrance could not be opened (${reason || "navigation failure"}); no usable page was confirmed.`,
   );
+}
+
+// Serialized into the page by evaluateInPage: these use nothing from this module.
+
+/** Short labels along the header, where a hover can open a menu. Accounts and contact are left alone. */
+function menuTriggers() {
+  const shown = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return rect.width > 2 && rect.height > 2 && style.display !== "none" && style.visibility !== "hidden";
+  };
+  const bars = [...document.querySelectorAll("header,nav,[role=navigation]")].filter(shown);
+  const skip = /log ?(in|out)|sign ?(in|up|out)|register|contact|cart|account|buy|subscribe/i;
+  const out: { x: number; y: number; opens: boolean }[] = [];
+  const seen = new Set<string>();
+  for (const bar of bars)
+    for (const element of bar.querySelectorAll("a,button,[role=button],[role=menuitem],[aria-haspopup],[aria-expanded],li,span")) {
+      const rect = element.getBoundingClientRect();
+      const text = (element.textContent ?? "").trim().replace(/\s+/g, " ");
+      if (!shown(element) || rect.top > innerHeight * 0.25 || rect.height > 80) continue;
+      if (text.length < 2 || text.length > 24 || skip.test(text) || seen.has(text)) continue;
+      seen.add(text);
+      const opens =
+        element.matches("button,[role=button]") &&
+        (element.hasAttribute("aria-haspopup") || element.getAttribute("aria-expanded") === "false");
+      out.push({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, opens });
+    }
+  return out.slice(0, 10);
+}
+
+/** Visible links not reported before; the first call in a page records the baseline. */
+function newlyShownLinks() {
+  const host = window as unknown as { __agentcastSeen?: WeakSet<Element> };
+  const baseline = !host.__agentcastSeen;
+  const seen = (host.__agentcastSeen ??= new WeakSet<Element>());
+  const out: { text: string; href: string }[] = [];
+  for (const link of document.querySelectorAll<HTMLAnchorElement>("a[href]")) {
+    const rect = link.getBoundingClientRect();
+    const style = getComputedStyle(link);
+    if (rect.width <= 2 || rect.height <= 2 || style.display === "none" || style.visibility === "hidden") continue;
+    if (seen.has(link)) continue;
+    seen.add(link);
+    if (!baseline && /^https?:/.test(link.href))
+      out.push({ text: (link.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 100), href: link.href });
+  }
+  return out;
+}
+
+/** What a page offers to operate, outside its header and footer, and what it says it is. */
+function readControls() {
+  const shown = (element: Element) => {
+    const rect = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return rect.width > 2 && rect.height > 2 && style.display !== "none" && style.visibility !== "hidden";
+  };
+  const main = (selector: string) =>
+    [...document.querySelectorAll(selector)].filter(
+      (element) => shown(element) && !element.closest("header,nav,footer,[role=navigation],[role=contentinfo]"),
+    );
+  const named = (pattern: RegExp) =>
+    main("button,[role=button],a").filter((element) =>
+      pattern.test((element.getAttribute("aria-label") || element.textContent || "").trim().slice(0, 80)),
+    ).length;
+  const contactField = /e-?mail|phone|first.?name|last.?name|company|password/i;
+  const input = main("textarea,[contenteditable=true],input:not([type]),input[type=text],input[type=search],input[type=url]").filter(
+    (element) => !contactField.test([element.getAttribute("name"), element.getAttribute("placeholder"), element.getAttribute("aria-label")].join(" ")),
+  ).length;
+  const counts = {
+    input,
+    file: document.querySelectorAll("input[type=file]").length,
+    play: named(/\b(play|listen|pause)\b/i) + main("audio").length,
+    choice: main("select,[role=combobox],[role=radio],input[type=radio],[role=slider],input[type=range],[role=switch]").length,
+    tab: main("[role=tab]").length,
+    action: named(/^(generate|run|translate|transcribe|convert|analy[sz]e|summari[sz]e|create|ask)\b/i),
+    demo: named(/playground|live demo|interactive demo|try it|try now/i),
+  };
+  const heading = document.querySelector("h1")?.textContent?.trim().replace(/\s+/g, " ") ?? "";
+  const body = (document.querySelector("main") ?? document.body) as HTMLElement;
+  const description = document.querySelector<HTMLMetaElement>("meta[name=description]")?.content?.trim() ?? "";
+  return { counts, summary: [heading, description].filter(Boolean).join(" — "), text: body.innerText.replace(/\s+/g, " ").trim().slice(0, 1200) };
 }
 
 export function localBrowserAdapter(
@@ -445,6 +527,7 @@ export function localBrowserAdapter(
               type: "jpeg",
               quality: 75,
               mask: [page.locator("input,textarea,[contenteditable=true]")],
+              maskColor: MASK_COLOR,
             });
           } catch {
             options.signal?.throwIfAborted();
@@ -458,6 +541,100 @@ export function localBrowserAdapter(
         }
         return { ...data, hero, logo, captures, cloud };
       }),
+    menuLinks: (url, options) =>
+      withPage(url, options, async (page) => {
+        const triggers = await evaluateInPage(page, menuTriggers);
+        await evaluateInPage(page, newlyShownLinks); // the baseline: what is visible without a menu
+        const found = new Map<string, { text: string; href: string; inNav: boolean }>();
+        const collect = async () => {
+          const links = await evaluateInPage(page, newlyShownLinks);
+          for (const link of links)
+            if (!found.has(link.href)) found.set(link.href, { ...link, inNav: true });
+          return links.length;
+        };
+        const away = page.viewportSize()?.height ?? 900;
+        for (const trigger of triggers) {
+          options.signal?.throwIfAborted();
+          await page.mouse.move(trigger.x, trigger.y);
+          await delay(450, undefined, { signal: options.signal });
+          // A menu that opens on click only: its control says so, and nothing else is pressed.
+          if (!(await collect()) && trigger.opens) {
+            await page.mouse.click(trigger.x, trigger.y);
+            await delay(350, undefined, { signal: options.signal });
+            await collect();
+            await page.keyboard.press("Escape");
+          }
+          await page.mouse.move(1, away - 2);
+          await delay(150, undefined, { signal: options.signal });
+        }
+        return [...found.values()].slice(0, 80);
+      }),
+    surveyPages: (urls, options) => {
+      const softMs = Math.min(110_000, 10_000 + urls.length * 6_000);
+      return withPage(
+        options.authorizedUrl,
+        { ...options, timeoutMs: softMs + 50_000 },
+        async (page) => {
+          await mkdir(join(options.dir, "explore/survey"), { recursive: true });
+          const pages: SurveyPage[] = [];
+          const stopAt = Date.now() + softMs;
+          for (const [index, url] of urls.entries()) {
+            options.signal?.throwIfAborted();
+            if (Date.now() > stopAt) break;
+            try {
+              await openProduct(page, url, options.authorizedUrl, options.signal);
+              const painted = await waitForPaintedText(page, options.signal);
+              const read = await evaluateInPage(page, readControls);
+              const { live, signals } = liveScore(read.counts);
+              let capture: string | undefined;
+              if (painted && !options.storageState) {
+                await hideConsent(page).catch(() => undefined);
+                // The name is unique: the edit keeps assets by file name, beside brief/captures/NN.jpg.
+                const file = `explore/survey/survey-${String(index + 1).padStart(2, "0")}.jpg`;
+                await page.screenshot({
+                  path: join(options.dir, file),
+                  type: "jpeg",
+                  quality: 80,
+                  mask: [page.locator("input,textarea,[contenteditable=true]")],
+                  maskColor: MASK_COLOR,
+                });
+                capture = file;
+              }
+              pages.push({
+                url,
+                label: pathLabel(url),
+                summary: read.summary
+                  .replace(
+                    /\b(sk[-_](?:live[-_]|test[-_]|proj[-_])?[A-Za-z0-9_-]{12,}|Bearer\s+[A-Za-z0-9_.-]{15,})\b/g,
+                    "[redacted]",
+                  )
+                  .slice(0, 320),
+                text: read.text,
+                status: "ok",
+                live,
+                signals,
+                ...(capture ? { capture } : {}),
+              });
+            } catch (error) {
+              options.signal?.throwIfAborted();
+              pages.push({
+                url,
+                label: pathLabel(url),
+                summary: "",
+                text: "",
+                status:
+                  error instanceof PageAccessError && error.kind !== "unavailable"
+                    ? "gated"
+                    : "failed",
+                live: 0,
+                signals: [],
+              });
+            }
+          }
+          return pages;
+        },
+      );
+    },
     rehearse: async (source, options) => {
       const flow = Flow.parse(source);
       safeId(flow.id);
@@ -643,7 +820,7 @@ export function localBrowserAdapter(
             const verified = await verifyOutcome(page, step, beforeState, {
               signal: options.signal,
               locator: target?.locator,
-              timeoutMs: 5000,
+              timeoutMs: step.expect?.length ? 15_000 : 5000,
             });
             const next = { ...step, expect: verified.learned };
             if (!options.storageState) {
@@ -656,6 +833,7 @@ export function localBrowserAdapter(
                 type: "jpeg",
                 quality: 70,
                 mask: [page.locator("input,textarea,[contenteditable=true]")],
+                maskColor: MASK_COLOR,
               });
               next.frame = frame;
             }

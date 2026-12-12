@@ -34,6 +34,29 @@ function evidenceUrl(value: string, authorizedUrl: string): string | undefined {
   }
 }
 
+const PRODUCT_ROUTE =
+  /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:products?|apis?|services?|solutions?|features?|platform|playground|demos?|tools?|models?)(?:\/|$)/i;
+const LOW_VALUE_ROUTE =
+  /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:blogs?|news|stories|press|media|events?|webinars?|customers?|case-studies|trust(?:-center)?|security|status|contact(?:-us|-sales)?|about(?:-us)?|company|team|partners?|partnerships?|community|changelog|release-notes|resources|brand[\w-]*|eula|startups?(?:-program)?|announc[\w-]*|[\w-]*pricing|plans)(?:\/|$)/i;
+
+/** 0: a product route or menu entry, 1: anything else, 2: blog, legal-adjacent and company pages. */
+export function routeRank(url: string, inNav = false): 0 | 1 | 2 {
+  const { pathname } = new URL(url);
+  if (LOW_VALUE_ROUTE.test(pathname)) return 2;
+  return inNav || PRODUCT_ROUTE.test(pathname) ? 0 : 1;
+}
+
+/** A contact-sales page, by its address: "Import contacts" in a CRM is a product flow. */
+export function isContactPage(url: string): boolean {
+  try {
+    return /\/(?:contact(?:-us|-sales)?|get-in-touch|talk-to-sales|request-(?:a-)?demo|book-(?:a-)?demo)\/?$/i.test(
+      new URL(url).pathname,
+    );
+  } catch {
+    return false;
+  }
+}
+
 /** Only discovered, safe same-site routes become navigation targets. */
 export function coverageUrl(
   value: string,
@@ -62,9 +85,18 @@ export function coverageArea(value: string): string {
   const parts = url.pathname.split("/").filter(Boolean);
   if (parts[0] && LOCALE.test(parts[0])) parts.shift();
   if (
-    ["shop", "store", "products", "product", "features"].includes(
-      parts[0] ?? "",
-    ) &&
+    [
+      "shop",
+      "store",
+      "products",
+      "product",
+      "features",
+      "apis",
+      "api",
+      "services",
+      "solutions",
+      "tools",
+    ].includes(parts[0] ?? "") &&
     parts.length > 1
   )
     parts.shift();
@@ -222,7 +254,13 @@ export function navigationInventory(
         url: resolved ? coverageUrl(resolved, url, l.text) : undefined,
       };
     })
-    .sort((a, b) => Number(b.inNav) - Number(a.inNav) || a.index - b.index);
+    .sort(
+      (a, b) =>
+        (a.url ? routeRank(a.url, a.inNav) : 3) -
+          (b.url ? routeRank(b.url, b.inNav) : 3) ||
+        Number(b.inNav) - Number(a.inNav) ||
+        a.index - b.index,
+    );
   const unique = new Map<string, (typeof links)[number]>();
   for (const link of links) {
     if (!link.url) {
