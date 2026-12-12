@@ -33,7 +33,7 @@ import { beatSheetOf, describeBeatSheet } from "./ledfilm.ts";
 import { inventoryOf, planLayers } from "./layers.ts";
 import { pressesIn } from "./primitives/cursor.ts";
 import { cardCues, openerSlot, phrasesOf, primitiveCues } from "./primitives/index.ts";
-import { chipFor, chooseSkeleton, DEFAULT_SKELETON, filmSeconds, ledEdl, ledPlan, productShape, snapToGrid } from "./template.ts";
+import { chipFor, chooseSkeleton, DEFAULT_SKELETON, filmSeconds, ledEdl, ledPlan, otherMoments, productShape, snapToGrid } from "./template.ts";
 import { buildStep, liftAt } from "./primitives/cues.ts";
 import { chooseLook, DEFAULT_LOOK } from "./look.ts";
 import { clockOf, speedAt } from "./retime.ts";
@@ -737,9 +737,10 @@ describe("the reference library", () => {
     const beats = [beat("a", 0, 10, "Plan it"), beat("b", 10, 20, "Ship it")];
     const t = timeline([{ t: 2, layout: { panel: [780, 20, 640, 860], groups: [columns, rows] } }, { t: 12, layout: { panel: [700, 20, 700, 860], groups: [rows] } }]);
     const { edl } = await plan("rapid", beats, t);
-    expect(moves(edl)).toEqual(["label", "build", "proof", "label", "proof"]);
+    expect(moves(edl)).toEqual(["label", "build", "label", "proof"]);
     const proofs = edl.segments.filter((s) => s.kind === "primitive" && s.primitive.type !== "label");
-    expect(proofs.every((s) => (s as PrimitiveSegment).seconds === 1.5)).toBe(true);
+    // Two shots can't carry a rapid-fire cut, so each stays long enough to read.
+    expect(proofs.every((s) => (s as PrimitiveSegment).seconds === 3)).toBe(true);
     expect(edl.segments.every((s) => s.kind !== "primitive" || s.primitive.type !== "label" || s.seconds >= 1)).toBe(true);
     for (const s of proofs) {
       if (s.kind === "primitive" && "in" in s.primitive) {
@@ -1073,5 +1074,21 @@ describe("the look", () => {
     const greyscale = { ...brand, accentFrom: "text" as const, gradient: undefined };
     for (const p of ["playful", "energetic"] as const) expect(chooseLook(greyscale, p, "x").backdrop).not.toBe("mesh");
     expect(chooseLook(undefined, "premium", "x")).toEqual(DEFAULT_LOOK);
+  });
+});
+
+describe("otherMoments", () => {
+  const span = { in: 0, out: 26 };
+  const used = { in: 21.5, out: 26 };
+  it("takes a stretch per action, without overlapping itself or the shot already used", () => {
+    const moments = otherMoments([{ t: 1 }, { t: 2 }, { t: 7 }, { t: 22 }], span, used, 4, 5);
+    expect(moments).toEqual([{ in: 0.4, out: 4.4 }, { in: 6.4, out: 10.4 }]);
+  });
+  it("stops at the number asked for and takes none when none is asked", () => {
+    expect(otherMoments([{ t: 1 }, { t: 7 }], span, used, 4, 1)).toHaveLength(1);
+    expect(otherMoments([{ t: 1 }], span, used, 4, 0)).toEqual([]);
+  });
+  it("refuses a stretch the recording is too short to fill", () => {
+    expect(otherMoments([{ t: 25.8 }], { in: 0, out: 26 }, { in: 0, out: 2 }, 4, 1)).toEqual([]);
   });
 });

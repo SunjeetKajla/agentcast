@@ -99,6 +99,16 @@ describe("the workspace", () => {
 });
 
 describe("the check", () => {
+  it("rejects an edit that removes the wall of the product's pages", async () => {
+    const wall={kind:"primitive" as const,id:"wall",seconds:4,transitionIn:"cut" as const,primitive:{type:"wall" as const,pages:Array.from({length:6},(_,i)=>`brief/captures/0${i}.jpg`),focus:0}};
+    const path=join(dir,"edl.baseline.json");
+    const baseline=JSON.parse(await readFile(path,"utf8"));
+    baseline.segments.unshift(wall);
+    await writeFile(path,JSON.stringify(baseline));
+    const result=await checkWorkspace(dir);
+    expect(errorsOf(result).map((i)=>i.message).join(" ")).toMatch(/keep the wall/);
+  });
+
   it("rejects repeated or overlong product audio scenes", async () => {
     await edit((edl)=>{
       edl.segments.push(...["sample-one","sample-two"].map((id)=>({kind:"primitive" as const,id,seconds:4,transitionIn:"cut" as const,primitive:{type:"output" as const,file:"record/output/sample.wav",from:0,seconds:4,peaks:Array(16).fill(0.5)}})));

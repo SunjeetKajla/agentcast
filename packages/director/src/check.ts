@@ -128,6 +128,9 @@ export function lint(
     issues.push(error("segments", "a guide (tutorial) has only shots"));
   for (const kind of ["stat", "montage"] as const)
     if (edl.segments.filter((s) => s.kind === kind).length > 1) issues.push(error("segments", `at most one ${kind}`));
+  const walls = (list: Edl["segments"]) => list.filter((s) => s.kind === "primitive" && s.primitive.type === "wall").length;
+  if (walls(baseline.segments) && !walls(edl.segments))
+    issues.push(error("segments", "keep the wall of the product's pages: it is how the film shows the services it has no room to demo"));
   const outputs = edl.segments.filter((s) => s.kind === "primitive" && s.primitive.type === "output");
   if (outputs.length > 1) issues.push(error("segments", "at most one product audio sample; keep the film on the product workflows"));
   for (const segment of outputs) if (segment.kind === "primitive" && segment.primitive.type === "output" && segment.primitive.seconds > 3)

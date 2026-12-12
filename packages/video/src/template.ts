@@ -36,6 +36,8 @@ export type LedInput = {
   assets?: {
     /** The site's own pages, for a wall. */
     captures?: string[];
+    /** The product's service pages, from the survey: enough of them earn a wall by themselves. */
+    services?: string[];
     /** Other companies' logos, already consented to, for an orbit. */
     cloud?: string[];
     /** The product's outputs: where each arrived in the recording, its length and its waveform. */
@@ -142,6 +144,28 @@ function topOf(r: Rect | undefined): Rect | undefined {
 const worthFraming = (r: Rect, view: { w: number; h: number }) =>
   area(r) <= view.w * view.h * 0.5 && r[3] >= 80 && !(r[1] < view.h * 0.1 && r[3] < 140);
 type Option = { kind: Primitive["type"]; make: (seconds: number) => Primitive };
+
+const FEW_SHOTS = 3;
+const READABLE_BEATS = 6;
+
+/** Most moments of one flow a film shows, so one long flow can't crowd out the rest. */
+const MAX_MOMENTS = 3;
+
+/** Stretches of a flow the film hasn't used, one per action, in order; none overlaps another or `used`. */
+export function otherMoments(actions: { t: number }[], span: { in: number; out: number }, used: { in: number; out: number }, seconds: number, count: number) {
+  const out: { in: number; out: number }[] = [];
+  const taken = [used];
+  for (const action of actions) {
+    if (out.length >= count) break;
+    const start = Math.max(span.in, action.t - 0.6);
+    const end = Math.min(span.out, start + seconds);
+    if (end - start < seconds * 0.75) continue;
+    if (taken.some((t) => start < t.out - 0.3 && end > t.in + 0.3)) continue;
+    out.push({ in: start, out: end });
+    taken.push({ in: start, out: end });
+  }
+  return out;
+}
 
 /** What this shot could be, best first. */
 function optionsFor(shot: Shot, timeline: Timeline, tilt: "soft" | "strong", beat: number, content?: ShotContent, cursor = false, prefer: Primitive["type"][] = [], extra: { steps?: Record<string, StepLabel>; call?: ShotCall; reveal?: "rise" | "wireframe"; payoff?: number } = {}): Option[] {
@@ -487,20 +511,24 @@ export function ledPlan(o: LedInput): LedPlan {
   const openerSeconds = skeleton.openerBeats * beat;
   const endSeconds = skeleton.endBeats * beat;
   const labelSeconds = module.labelBeats * beat;
-  const proofSeconds = module.proofBeats * beat;
-  const moduleSeconds = labelSeconds + proofSeconds * module.proofsPerShot;
-  const room = Math.max(1, Math.min(module.maxModules, Math.floor((o.targetSeconds - openerSeconds - endSeconds) / moduleSeconds)));
-
   const shots = storyboard.beats.filter((b) => b.flowId !== undefined && b.in !== undefined && b.out !== undefined);
   if (!shots.length) throw new Error("The storyboard has no footage to cut.");
+  // A rapid-fire cut needs many shots; with few, each has to stay long enough to read.
+  const proofSeconds = Math.max(module.proofBeats, shots.length <= FEW_SHOTS ? READABLE_BEATS : 0) * beat;
+  const moduleSeconds = labelSeconds + proofSeconds * module.proofsPerShot;
+  const room = Math.max(1, Math.min(module.maxModules, Math.floor((o.targetSeconds - openerSeconds - endSeconds) / moduleSeconds)));
   const dropped: LedPlan["dropped"] = [];
   const segments: Segment[] = [];
   const once = new Set<string>();
   const wants = (k: Primitive["type"]) => (o.prefer ?? []).includes(k);
   // The site's own pages as a wall, after the opener, diving into its first page (the one the site opens on).
-  const pages = o.assets?.captures ?? [];
-  if (wants("wall") && pages.length >= 6)
-    segments.push({ kind: "primitive", id: "wall", primitive: { type: "wall", pages: pages.slice(0, 16), focus: 0 }, seconds: r2(Math.max(8, skeleton.module.proofBeats) * beat), transitionIn: "cut" });
+  // A product with several services shows them all here, even the ones the film has no room to demo.
+  const services = o.assets?.services ?? [];
+  const pages = [...new Set([...services, ...(o.assets?.captures ?? [])])];
+  const breadth = services.length >= 3 && !(o.avoid ?? []).includes("wall");
+  const wallSeconds = (wants("wall") || breadth) && pages.length >= 6 ? r2(Math.max(8, skeleton.module.proofBeats) * beat) : 0;
+  if (wallSeconds)
+    segments.push({ kind: "primitive", id: "wall", primitive: { type: "wall", pages: pages.slice(0, 16), focus: 0 }, seconds: wallSeconds, transitionIn: "cut" });
   const outputs = wants("output") ? [...(o.assets?.outputs ?? [])] : [];
   let outputUsed = false;
   const disc = o.assets?.imagery?.find((i) => i.round)?.file;
@@ -517,6 +545,8 @@ export function ledPlan(o: LedInput): LedPlan {
   let used = 0;
   let labels = 0;
   const count = Math.min(room, shots.length);
+  // The film grows toward its target with footage it hasn't shown, never by holding a shot longer.
+  const momentsPerShot = Math.min(MAX_MOMENTS, Math.floor(Math.max(0, o.targetSeconds - openerSeconds - endSeconds - wallSeconds) / (count * proofSeconds)));
   // Reserve one proof per flow before spending the remaining room on alternate shots.
   const firstByFlow = shots.filter((shot, i) => shots.findIndex((s) => s.flowId === shot.flowId) === i);
   const picked = new Set([...new Set([...firstByFlow, ...shots])].slice(0, count));
@@ -577,8 +607,33 @@ export function ledPlan(o: LedInput): LedPlan {
     const made0 = glide ?? option!.make(seconds);
     // The director's headline rides the shot's first proof.
     const headline = call?.headline ?? titled;
-    const titledProof: Primitive = made0.type === "proof" && headline ? { ...made0, headline } : made0;
-    // A held proof still moves: the camera pushes in on a beat (a list's hopping highlight keeps its frame still).
+    // Other things the flow did, each from just before its action, whole page in frame.
+    const flowOut = Math.min(timeline.flows.find((f) => f.flowId === shot.flowId)?.out ?? shot.out!, shot.out!);
+    const moments = !glide && made0.type === "proof"
+      ? otherMoments(
+          events.filter((e) => {
+            // Only steps the flow names: an unnamed early click is as likely to be setup as product.
+            const label = o.steps?.[`${shot.flowId}/${e.stepId}`];
+            return ["click", "type", "select", "press"].includes(e.kind) && label && !/\b(accept|allow|agree|cookies?|consent)\b/i.test(label.text ?? "");
+          }),
+          { in: shot.in!, out: flowOut },
+          { in: made0.in, out: made0.out },
+          proofSeconds,
+          momentsPerShot - Math.max(1, module.proofsPerShot),
+        )
+      : [];
+    const momentAt = (m: { in: number; out: number }, n: number): Segment => ({
+      kind: "primitive",
+      id: slug(shot.id, `moment-${n + 1}`),
+      beatId: shot.id,
+      primitive: { type: "proof", flowId: shot.flowId!, in: r2(m.in), out: r2(m.out), frame: [0, 0, timeline.viewport.w, timeline.viewport.h], tilt: cycle(look.tilts, index + n + 1) === "strong" ? "strong" : "soft", ...(n === 0 && headline && made0.type === "proof" && m.in < made0.in ? { headline } : {}) },
+      seconds: r2(proofSeconds),
+      transitionIn: "cut",
+    });
+    const earlier = made0.type === "proof" ? moments.filter((m) => m.in < made0.in) : [];
+    earlier.forEach((m, n) => segments.push(momentAt(m, n)));
+    // The headline rides the shot's first moment on screen.
+    const titledProof: Primitive = made0.type === "proof" && headline && !earlier.length ? { ...made0, headline } : made0;
     const push = module.camera === "hold" && titledProof.type === "proof" && !titledProof.path?.length && !titledProof.hops?.length ? pushFor(titledProof, timeline, beat, seconds, o.motion?.cursor === "hand", o.content?.[shot.id]) : undefined;
     const first: Primitive = push && titledProof.type === "proof" ? { ...titledProof, ...push } : titledProof;
     last = first.type;
@@ -586,6 +641,7 @@ export function ledPlan(o: LedInput): LedPlan {
     // A pill lasts as long as its typing, the press and a beat of the answer coming: no long spinner.
     const own = first.type === "pill" ? Math.min(seconds, Math.max(4 * beat, Math.ceil((0.6 + [...first.text].length / 16 + (first.press ? 1.9 : 1.2)) / beat) * beat)) : seconds;
     segments.push({ kind: "primitive", id: slug(shot.id, "proof"), beatId: shot.id, primitive: first, seconds: r2(own), transitionIn: "cut" });
+    if (made0.type === "proof") moments.filter((m) => m.in >= made0.in).forEach((m, n) => segments.push(momentAt(m, earlier.length + n)));
     const sourceAt = (p: Primitive) => "in" in p ? p.in : "at" in p ? p.at : undefined;
     // A second angle on the same shot: another kind of move, or the same kind on another region.
     if (module.proofsPerShot > 1 && option) {

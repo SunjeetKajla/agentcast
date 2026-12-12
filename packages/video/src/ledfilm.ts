@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { BeatSheet, FlowsFile, type ArtDirection, type Brand, type BrandKit, type Move, type Primitive, type ProductOutputs, type CreativeBrief, type Edl, type MusicTrack, type ProductBrief, type Script, type Storyboard, type Timeline } from "@agentcast/shared";
 import { repairTemporalEdl } from "./quality.ts";
+import { BeatSheet, FilmPlan, FlowsFile, SiteSurvey, jobPaths, type ArtDirection, type Brand, type BrandKit, type Move, type Primitive, type ProductOutputs, type CreativeBrief, type Edl, type MusicTrack, type ProductBrief, type Script, type Storyboard, type Timeline } from "@agentcast/shared";
 import { shotContent } from "./content.ts";
 import { loadMusicLibrary, pickTrack } from "./music.ts";
 import { beatsOf, ledStyle } from "./musicplan.ts";
@@ -60,12 +60,25 @@ export async function planLedFilm(o: {
   }
   // What each step acted on, from the job's flows: the pill wears the real button's words.
   const steps: Record<string, StepLabel> = {};
+  // The product's own pages, from the survey: the first film's page leads, because the wall dives into it.
+  let services: string[] = [];
   if (o.root) {
     const flows = FlowsFile.safeParse(JSON.parse(await readFile(join(o.root, "explore/flows.json"), "utf8").catch(() => "{}")));
     if (flows.success)
       for (const flow of flows.data.flows)
         for (const step of flow.steps)
           steps[`${flow.id}/${step.id}`] = { action: step.action, ...(step.target?.text ? { text: step.target.text } : step.target?.label ? { text: step.target.label } : {}), ...(typeof step.value === "string" && !step.secret ? { value: step.value } : {}) };
+    const survey = SiteSurvey.safeParse(JSON.parse(await readFile(join(o.root, jobPaths.siteSurvey), "utf8").catch(() => "{}")));
+    if (survey.success) {
+      const firstFlow = o.storyboard.beats.find((b) => b.flowId !== undefined)?.flowId;
+      const lead = flows.success ? flows.data.flows.find((f) => f.id === firstFlow)?.startUrl : undefined;
+      const planned = FilmPlan.safeParse(JSON.parse(await readFile(join(o.root, jobPaths.filmPlan), "utf8").catch(() => "{}")));
+      const left = new Set(planned.success ? planned.data.items.filter((i) => i.tier === "skip").map((i) => i.url) : []);
+      services = survey.data.pages
+        .filter((p) => p.status === "ok" && p.capture && !left.has(p.url))
+        .sort((a, b) => Number(b.url === lead) - Number(a.url === lead))
+        .map((p) => p.capture!);
+    }
   }
   const plan = ledPlan({
     content,
@@ -84,6 +97,7 @@ export async function planLedFilm(o: {
     ...(o.product?.keyTerms ? { terms: o.product.keyTerms } : {}),
     assets: {
       captures: (o.kit?.captures ?? []).map((c) => c.file),
+      services,
       cloud: o.thirdPartyLogos ? (o.kit?.cloud ?? []).map((c) => c.file) : [],
       outputs,
       imagery: (o.kit?.imagery ?? []).map((i) => ({ file: i.file, colour: i.colour, round: i.round })),
